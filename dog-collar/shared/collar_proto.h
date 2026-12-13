@@ -1,33 +1,29 @@
-// Shared radio protocol between the base (Heltec V3) and the collar (Heltec T114).
-// Owner: collar thread (branch claude/project-thread-ipq8u7). This is the base
-// branch's copy of the agreed layout; diff the two before merging.
-//
-// Transport: Meshtastic PRIVATE_APP port (256) on the private PSK channel 0.
-// Frame: byte0 = MsgType, byte1 = seq (u8, wraps), then packed little-endian payload.
+// Dog collar <-> base wire protocol. Shared by dog-collar/base and dog-collar/collar.
+// Carried in Meshtastic packets on port PRIVATE_APP (256), private PSK channel.
+// Layout: byte0 = MsgType, byte1 = seq (wraps), then payload, little-endian, packed.
 #pragma once
 #include <stdint.h>
-#include <string.h>
 
-namespace collar_proto
-{
+namespace collar_proto {
 
-constexpr uint32_t PORTNUM = 256; // meshtastic_PortNum_PRIVATE_APP
+constexpr uint16_t PORTNUM = 256; // meshtastic_PortNum_PRIVATE_APP
 
 enum MsgType : uint8_t {
-    BEACON = 0x01,      // base -> collar, every 60 s. Payload: optional u8 gate_open_mask (len 0 or 1 valid)
-    GPS_ON = 0x10,      // {u16 timeout_min, 0 = until GPS_OFF}
-    GPS_OFF = 0x11,     // no payload
-    GPS_WAKE = 0x12,    // base -> collar on any gate opening, no payload
-    GATE_CLOSED = 0x13, // base -> collar when ALL gates are closed, no payload
-    POSITION = 0x20,    // collar -> all, Position (12 bytes)
-    ALERT = 0x21,       // collar -> all, {u8 code, Position} (13 bytes)
-    BASE_STATUS = 0x30, // base -> all, {u16 fault_mask, u16 batt_mv}
+    BEACON = 0x01,      // base -> collar, every 60 s. Optional payload: u8 gate_open_mask (bit n = gate n open).
+                        // Length 0 or 1 is valid. RSSI is measured by the receiver.
+    GPS_ON = 0x10,      // -> collar. Payload: u16 timeout_min (0 = until GPS_OFF)
+    GPS_OFF = 0x11,     // -> collar. No payload. Clears the GPS_ON lock only.
+    GPS_WAKE = 0x12,    // base -> collar on gate open. No payload.
+    GATE_CLOSED = 0x13, // base -> collar when all gates are closed again. No payload.
+    POSITION = 0x20,    // collar -> all. Payload: Position
+    ALERT = 0x21,       // collar -> all. Payload: Alert
+    BASE_STATUS = 0x30, // base -> all. Payload: BaseStatus. The collar ignores it.
 };
 
 enum AlertCode : uint8_t {
-    ALERT_OUTSIDE_OUTER = 1,
-    ALERT_INSIDE_HOUSE = 2,
-    ALERT_GPS_FAULT = 3,
+    ALERT_OUTSIDE_OUTER = 1, // left the outer perimeter polygon
+    ALERT_INSIDE_HOUSE = 2,  // entered the house exclusion polygon
+    ALERT_GPS_FAULT = 3,     // no NMEA / no fix within timeout
     ALERT_BATTERY_LOW = 4,
 };
 
@@ -38,16 +34,23 @@ enum PositionFlags : uint8_t {
 };
 
 #pragma pack(push, 1)
+struct Header {
+    uint8_t type;
+    uint8_t seq;
+};
+struct GpsOn {
+    uint16_t timeout_min;
+};
 struct Position {
     int32_t lat_e7;
     int32_t lon_e7;
     uint8_t hdop_x10;
     uint8_t sats;
     uint8_t batt_pct;
-    uint8_t flags;
+    uint8_t flags; // PositionFlags
 };
 struct Alert {
-    uint8_t code;
+    uint8_t code; // AlertCode
     Position pos;
 };
 struct BaseStatus {
@@ -55,22 +58,9 @@ struct BaseStatus {
     uint16_t batt_mv;
 };
 #pragma pack(pop)
-static_assert(sizeof(Position) == 12, "Position must be 12 bytes");
-static_assert(sizeof(Alert) == 13, "Alert must be 13 bytes");
-static_assert(sizeof(BaseStatus) == 4, "BaseStatus must be 4 bytes");
 
-constexpr size_t HEADER_LEN = 2;
-constexpr size_t MAX_FRAME = HEADER_LEN + sizeof(Alert);
-
-// Writes header + payload into out (at least MAX_FRAME bytes). Returns frame length.
-// Both nodes are little-endian (ESP32-S3, nRF52840), so memcpy of packed structs is the wire format.
-inline size_t encode(uint8_t *out, MsgType type, uint8_t seq, const void *payload = nullptr, size_t len = 0)
-{
-    out[0] = type;
-    out[1] = seq;
-    if (len)
-        memcpy(out + HEADER_LEN, payload, len);
-    return HEADER_LEN + len;
-}
+static_assert(sizeof(Position) == 12, "wire size");
+static_assert(sizeof(Alert) == 13, "wire size");
+static_assert(sizeof(BaseStatus) == 4, "wire size");
 
 } // namespace collar_proto

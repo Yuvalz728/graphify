@@ -1,5 +1,5 @@
 #include "BaseControllerModule.h"
-#include "../../shared/collar_proto.h"
+#include "../core/frame.h"
 #include "MeshRadio.h"
 #include "MeshService.h"
 #include "airtime.h"
@@ -110,17 +110,17 @@ void BaseControllerModule::send(const base::Msg &m)
         LOG_ERROR("DogBase: no packet buffer, dropped type 0x%02x", m.type);
         return;
     }
-    uint8_t buf[cp::MAX_FRAME];
+    uint8_t buf[base::MAX_FRAME];
     size_t n;
     if (m.type == cp::BEACON) {
         uint8_t mask = logic.gateMask();
-        n = cp::encode(buf, cp::BEACON, seq++, &mask, 1);
+        n = base::encode(buf, cp::BEACON, seq++, &mask, 1);
         p->hop_limit = 0; // proximity beacon must not be relayed
     } else if (m.type == cp::BASE_STATUS) {
         cp::BaseStatus s{logic.faults(), logic.battMv()};
-        n = cp::encode(buf, cp::BASE_STATUS, seq++, &s, sizeof(s));
+        n = base::encode(buf, cp::BASE_STATUS, seq++, &s, sizeof(s));
     } else {
-        n = cp::encode(buf, (cp::MsgType)m.type, seq++);
+        n = base::encode(buf, m.type, seq++);
     }
     p->to = NODENUM_BROADCAST;
     p->channel = 0; // private PSK channel
@@ -135,8 +135,8 @@ void BaseControllerModule::send(const base::Msg &m)
 ProcessMessage BaseControllerModule::handleReceived(const meshtastic_MeshPacket &mp)
 {
     const auto &pl = mp.decoded.payload;
-    if (pl.size >= cp::HEADER_LEN + sizeof(cp::Alert) && pl.bytes[0] == cp::ALERT) {
-        uint8_t code = pl.bytes[cp::HEADER_LEN];
+    if (pl.size >= base::HEADER_LEN + sizeof(cp::Alert) && pl.bytes[0] == cp::ALERT) {
+        uint8_t code = pl.bytes[base::HEADER_LEN];
         LOG_WARN("DogBase: collar ALERT code %u from 0x%08x", code, mp.from);
         logic.onCollarAlert(code, millis());
     }

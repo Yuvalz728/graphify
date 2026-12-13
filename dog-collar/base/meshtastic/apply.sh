@@ -13,7 +13,7 @@ test -f "$MFW/src/modules/Modules.cpp" || { echo "not a Meshtastic firmware tree
 dst="$MFW/src/dog-collar"
 mkdir -p "$dst/shared" "$dst/base/core" "$dst/base/meshtastic"
 cp "$DC/shared/collar_proto.h" "$dst/shared/"
-cp "$DC/base/core/base_logic."* "$dst/base/core/"
+cp "$DC/base/core/base_logic."* "$DC/base/core/frame.h" "$dst/base/core/"
 cp "$HERE/BaseControllerModule."* "$HERE/base_pins.h" "$dst/base/meshtastic/"
 
 # 1. Register the module (only in builds with -DDOG_BASE_CONTROLLER).

@@ -1,6 +1,7 @@
 // Host unit tests for the base logic. Run: make -C dog-collar/base/test
 #include "../../shared/collar_proto.h"
 #include "../core/base_logic.h"
+#include "../core/frame.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -214,9 +215,9 @@ static void test_tx_relay_never_energised()
 
 static void test_proto_encode()
 {
-    uint8_t buf[cp::MAX_FRAME];
+    uint8_t buf[MAX_FRAME];
     cp::BaseStatus s{0x0102, 13600};
-    size_t n = cp::encode(buf, cp::BASE_STATUS, 7, &s, sizeof(s));
+    size_t n = encode(buf, cp::BASE_STATUS, 7, &s, sizeof(s));
     CHECK(n == 6 && buf[0] == 0x30 && buf[1] == 7 && buf[2] == 0x02 && buf[3] == 0x01);
     CHECK(buf[4] == (13600 & 0xFF) && buf[5] == (13600 >> 8));
 }
