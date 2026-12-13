@@ -1,0 +1,180 @@
+#include "CollarModule.h"
+#include "../../shared/collar_proto.h"
+#include "../core/config.h"
+#include "MeshService.h"
+#include "NodeDB.h"
+#include "PowerStatus.h"
+#include "gps/GPS.h"
+#include "main.h"
+#include "zones.h"
+#include <Arduino.h>
+
+using namespace collar_proto;
+
+CollarModule *collarModule;
+
+static constexpr uint32_t TICK_MS = 1000;
+static constexpr uint32_t BUZZ_STEP_MS = 200;
+static constexpr uint8_t BUZZ_STEPS = 6; // on/off x3
+
+CollarModule::CollarModule()
+    : SinglePortModule("collar", (meshtastic_PortNum)PORTNUM), concurrency::OSThread("Collar"),
+      airtime(collar_cfg::AIRTIME_BUDGET_MS_PER_HOUR)
+{
+    if (COLLAR_BUZZER_PIN >= 0)
+        pinMode(COLLAR_BUZZER_PIN, OUTPUT);
+    if (COLLAR_VIBE_PIN >= 0)
+        pinMode(COLLAR_VIBE_PIN, OUTPUT);
+    setAlarmPins(false);
+    fsm.setZones(OUTER_POLYGON, sizeof(OUTER_POLYGON) / sizeof(LatLon), HOUSE_POLYGON,
+                 sizeof(HOUSE_POLYGON) / sizeof(LatLon));
+    fsm.begin(millis());
+    if (gps)
+        gps->disable(); // GPS power-gated off by default (VEXT on the T114)
+}
+
+ProcessMessage CollarModule::handleReceived(const meshtastic_MeshPacket &mp)
+{
+    const auto &pl = mp.decoded.payload;
+    if (mp.from == nodeDB->getNodeNum() || pl.size < sizeof(Header))
+        return ProcessMessage::CONTINUE;
+    uint32_t now = millis();
+    const uint8_t *b = pl.bytes + sizeof(Header);
+    size_t n = pl.size - sizeof(Header);
+    switch (pl.bytes[0]) {
+    case BEACON:
+        // Only a beacon heard directly over LoRa proves we are near the base.
+        if (!mp.has_rx_rssi || mp.via_mqtt || mp.hop_start != mp.hop_limit)
+            return ProcessMessage::STOP;
+        fsm.onBeacon(now, mp.rx_rssi, n >= 1 ? b[0] : -1);
+        break;
+    case GPS_ON: {
+        uint16_t minutes = n >= 2 ? (uint16_t)(b[0] | b[1] << 8) : 0;
+        fsm.onGpsOn(now, minutes);
+        break;
+    }
+    case GPS_OFF:
+        fsm.onGpsOff();
+        break;
+    case GPS_WAKE:
+        fsm.onGpsWake(now);
+        break;
+    case GATE_CLOSED:
+        fsm.onGateClosed(now);
+        break;
+    default:
+        return ProcessMessage::CONTINUE; // POSITION/ALERT from others, BASE_STATUS: not ours
+    }
+    applyOutputs(now);
+    return ProcessMessage::STOP;
+}
+
+int32_t CollarModule::runOnce()
+{
+    uint32_t now = millis();
+
+    if (buzzStep) { // non-blocking beep/vibe pattern
+        setAlarmPins(buzzStep % 2 == 0);
+        if (--buzzStep == 0)
+            setAlarmPins(false);
+        return BUZZ_STEP_MS;
+    }
+
+    if (powerStatus && powerStatus->getHasBattery())
+        fsm.onBattery(powerStatus->getBatteryChargePercent());
+
+    if (fsm.state() == CollarState::TRACKING && localPosition.time != lastFixTime && localPosition.latitude_i) {
+        lastFixTime = localPosition.time;
+        GpsFix fix{{localPosition.latitude_i * 1e-7, localPosition.longitude_i * 1e-7},
+                   localPosition.HDOP ? localPosition.HDOP / 100.0f : 99.0f, // HDOP is in 1/100; 0 = unknown = reject
+                   (uint8_t)localPosition.sats_in_view};
+        fsm.onFix(now, fix);
+    }
+    fsm.tick(now);
+    applyOutputs(now);
+    return buzzStep ? BUZZ_STEP_MS : TICK_MS;
+}
+
+void CollarModule::applyOutputs(uint32_t now)
+{
+    CollarOutputs &o = fsm.out;
+    if (gps) {
+        if (o.gpsPower && !gps->isEnabled())
+            gps->enable();
+        else if (!o.gpsPower && gps->isEnabled())
+            gps->disable();
+    }
+    if (o.buzz) {
+        buzzStep = BUZZ_STEPS;
+        o.buzz = false;
+        setIntervalFromNow(0);
+    }
+    if (o.sendAlert) {
+        pendingAlert = o.sendAlert; // newest alert wins if one is still waiting for airtime
+        o.sendAlert = 0;
+    }
+    if (pendingAlert) {
+        Alert a{};
+        a.code = pendingAlert;
+        fillPosition(&a.pos);
+        uint8_t before = seq;
+        send(ALERT, &a, sizeof(a), true);
+        if (seq != before)
+            pendingAlert = 0;
+    }
+    if (o.sendPosition) {
+        Position p{};
+        fillPosition(&p);
+        send(POSITION, &p, sizeof(p), false);
+        o.sendPosition = false; // a skipped position is not retried: the next period sends a fresh one
+    }
+    (void)now;
+}
+
+void CollarModule::fillPosition(void *out)
+{
+    Position &p = *(Position *)out;
+    const GpsFix &f = fsm.lastGoodFix();
+    if (fsm.hasGoodFix()) {
+        p.lat_e7 = (int32_t)(f.pos.lat * 1e7);
+        p.lon_e7 = (int32_t)(f.pos.lon * 1e7);
+        p.hdop_x10 = (uint8_t)(f.hdop * 10);
+        p.sats = f.sats;
+    }
+    p.batt_pct = fsm.battery();
+    p.flags = (fsm.outsideOuter() ? POS_OUTSIDE_OUTER : 0) | (fsm.insideHouse() ? POS_INSIDE_HOUSE : 0) |
+              (fsm.gpsFault() ? POS_GPS_FAULT : 0);
+}
+
+void CollarModule::send(uint8_t type, const void *payload, uint8_t len, bool urgent)
+{
+    uint32_t now = millis();
+    // 16 = Meshtastic header, + our header, + payload, + 4 MIC/padding (approximate encrypted frame)
+    uint32_t air = loraTimeOnAirMs(16 + sizeof(Header) + len + 4);
+    if (!airtime.canSend(now, air)) {
+        LOG_WARN("Collar: airtime budget full, holding msg 0x%02x", type);
+        return;
+    }
+    meshtastic_MeshPacket *p = allocDataPacket();
+    if (!p)
+        return;
+    p->to = NODENUM_BROADCAST;
+    p->channel = 0; // GUESS: the private PSK channel is the primary channel
+    p->want_ack = false;
+    p->priority = urgent ? meshtastic_MeshPacket_Priority_ALERT : meshtastic_MeshPacket_Priority_DEFAULT;
+    p->decoded.payload.bytes[0] = type;
+    p->decoded.payload.bytes[1] = seq;
+    memcpy(p->decoded.payload.bytes + sizeof(Header), payload, len);
+    p->decoded.payload.size = sizeof(Header) + len;
+    service->sendToMesh(p);
+    airtime.record(now, air);
+    seq++;
+}
+
+void CollarModule::setAlarmPins(bool on)
+{
+    if (COLLAR_BUZZER_PIN >= 0)
+        digitalWrite(COLLAR_BUZZER_PIN, on ? HIGH : LOW);
+    if (COLLAR_VIBE_PIN >= 0)
+        digitalWrite(COLLAR_VIBE_PIN, on ? HIGH : LOW);
+}
