@@ -14,6 +14,10 @@ class AirtimeLimiter
     uint32_t usedMs(uint32_t nowMs);
 
   private:
+    uint32_t minute(uint32_t nowMs); // minutes since start, keeps counting across the millis() wrap (~49.7 days)
+    uint64_t elapsedMs_ = 0;
+    uint32_t lastNowMs_ = 0;
+    bool started_ = false;
     // One-minute buckets kept for 61 minutes: airtime counts for 60-61 min, never less than the legal hour.
     static constexpr uint8_t BUCKETS = 61;
     uint32_t bucket_[BUCKETS] = {};

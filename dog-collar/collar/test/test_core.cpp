@@ -57,6 +57,11 @@ static void testAirtime()
     b.record(59000, 36000);                     // sent at 0:59
     CHECK(!b.canSend(60 * 60000, 1000));        // 59 min 1 s later: still inside the hour
     CHECK(b.canSend(61 * 60000, 1000));
+    AirtimeLimiter c(36000);
+    uint32_t w = 0xFFFFFFFFu - 30000; // 30 s before millis() wraps
+    c.record(w, 36000);
+    CHECK(!c.canSend(w + 10 * 60000, 1000)); // 10 min later, past the wrap: still counted
+    CHECK(c.canSend(w + 62 * 60000, 1000));
 }
 
 static void beacon(CollarFsm &f, uint32_t &now, int n, int16_t rssi = -80)
