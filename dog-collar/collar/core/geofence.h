@@ -1,0 +1,29 @@
+// Polygon geofence with hysteresis. Pure C++, no Arduino, host-testable.
+#pragma once
+#include <stdint.h>
+
+struct LatLon {
+    double lat, lon; // degrees
+};
+
+// Signed distance in metres from point to polygon edge: > 0 inside, < 0 outside.
+// Uses a local equirectangular projection around the point: fine for a few-hundred-metre farm.
+float polygonSignedDistanceM(const LatLon *poly, uint8_t n, LatLon p);
+
+// Inside/outside state that only flips once the point is more than `hyst` metres past the edge.
+class GeofenceZone
+{
+  public:
+    void setPolygon(const LatLon *poly, uint8_t n) { poly_ = poly; n_ = n; known_ = false; }
+    bool valid() const { return poly_ && n_ >= 3; }
+    // Feed a good fix; returns current (debounced) inside state.
+    bool update(LatLon p, float hyst);
+    bool inside() const { return inside_; }
+    bool known() const { return known_; }
+
+  private:
+    const LatLon *poly_ = nullptr;
+    uint8_t n_ = 0;
+    bool inside_ = false;
+    bool known_ = false;
+};

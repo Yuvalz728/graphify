@@ -1,0 +1,128 @@
+// Base controller decision logic. Pure C++, no Arduino or Meshtastic headers,
+// so it runs under host unit tests (see ../test).
+//
+// HARD RULE: nothing here (or anywhere in this firmware) generates or triggers
+// static correction. The only outputs are a siren relay, an NVR dry contact and
+// the Dogtrace transmitter power relay, which is held de-energised (transmitter ON).
+#pragma once
+#include <stdint.h>
+
+namespace base
+{
+
+// Debounce with separate assert/release times. A blinking LED on an opto input
+// (on 200 ms, release 3000 ms) reads as steadily active.
+struct InputFilter {
+    uint32_t onMs, offMs;
+    bool state = false;
+    bool lastRaw = false;
+    uint32_t rawSince = 0;
+
+    bool update(bool rawActive, uint32_t now)
+    {
+        if (rawActive != lastRaw) {
+            lastRaw = rawActive;
+            rawSince = now;
+        }
+        uint32_t held = now - rawSince;
+        if (rawActive && !state && held >= onMs)
+            state = true;
+        else if (!rawActive && state && held >= offMs)
+            state = false;
+        return state;
+    }
+};
+
+enum Fault : uint16_t {
+    F_WIRE_BREAK = 1 << 0,    // Dogtrace boundary wire broken
+    F_FENCE_POWER = 1 << 1,   // Dogtrace transmitter has no power
+    F_INA_ERROR = 1 << 2,     // INA219 unreadable or out of range (sensor error = fault)
+    F_MAINS_LOST = 1 << 3,    // 12 V bus below float voltage: running on battery
+    F_BATT_LOW = 1 << 4,      // 12 V battery low
+    F_COLLAR_BREACH = 1 << 5, // collar ALERT 1/2 heard in the last COLLAR_LATCH_MS
+    F_COLLAR_WARN = 1 << 6,   // collar ALERT 3/4 (GPS fault, battery low)
+    F_GATE_SHIFT = 8,         // bits 8..11: gate n open
+};
+constexpr uint16_t SIREN_MASK = F_WIRE_BREAK | F_FENCE_POWER | F_COLLAR_BREACH;
+constexpr int MAX_GATES = 4;
+
+struct Config {
+    uint8_t numGates = 3;               // GUESS: 3 gates
+    uint32_t beaconMs = 60000;          // collar listens every 30-60 s
+    uint32_t heartbeatMs = 15 * 60000;  // routine BASE_STATUS
+    uint32_t statusMinGapMs = 30000;    // change-triggered status at most this often
+    uint32_t sirenMaxMs = 120000;       // siren runs at most 2 min per new alarm
+    uint32_t nvrPulseMs = 1000;         // NVR alarm-in pulse length
+    uint32_t collarLatchMs = 10 * 60000;
+    uint16_t mainsOkMv = 13200, mainsLostMv = 13000; // GUESS: charger float vs battery-only
+    uint16_t battLowMv = 11800, battOkMv = 12200;
+    uint16_t inaMinMv = 9000, inaMaxMv = 16000;      // outside = sensor fault
+};
+
+struct Inputs {
+    uint8_t gateOpenRaw = 0;     // bit n = gate n reads open (NC reed: open or cut wire)
+    bool fencePowerLostRaw = false;
+    bool wireBreakRaw = false;
+    bool inaOk = false;          // false on I2C error
+    uint16_t battMv = 0;
+};
+
+struct Outputs {
+    bool siren = false;      // 12 V buzzer/beacon relay
+    bool nvr = false;        // NVR alarm-in dry contact
+    bool txRelayCoil = false; // always false: NC contact keeps the transmitter powered
+};
+
+struct Msg {
+    uint8_t type = 0;      // collar_proto::MsgType
+    bool priority = false; // priority may use the full 1% budget, routine stops at 60%
+    uint16_t arg = 0;      // GPS_ON: timeout_min
+};
+
+class BaseLogic
+{
+  public:
+    explicit BaseLogic(const Config &c = Config()) : cfg(c) {}
+
+    // Call every poll (~50 ms). Returns the outputs to drive.
+    Outputs tick(const Inputs &in, uint32_t now);
+
+    // A collar ALERT frame arrived.
+    void onCollarAlert(uint8_t code, uint32_t now);
+
+    // GPS_ON / GPS_OFF for the collar heard from the phone or another node. The collar's radio
+    // sleeps between beacons, so it is re-sent right after each of the next CMD_REPEATS beacons.
+    void onCollarCommand(uint8_t type, uint16_t arg);
+    static constexpr uint8_t CMD_REPEATS = 3;
+
+    // Next frame to send, highest priority first. allowRoutine/allowPriority say
+    // whether airtime is available for each class. Returns false if nothing to send.
+    // The pending flag clears on return: shortcut: a send dropped later by the Router
+    // is not retried until the next trigger (beacons repeat the gate mask every 60 s).
+    bool nextMessage(uint32_t now, bool allowRoutine, bool allowPriority, Msg &out);
+
+    uint16_t faults() const { return faultMask; }
+    uint16_t battMv() const { return lastMv; }
+    uint8_t gateMask() const { return (faultMask >> F_GATE_SHIFT) & 0x0F; }
+
+  private:
+    Config cfg;
+    InputFilter gates[MAX_GATES] = {{100, 100}, {100, 100}, {100, 100}, {100, 100}};
+    InputFilter fencePower{2000, 2000};
+    InputFilter wireBreak{200, 3000};
+    uint16_t faultMask = 0;
+    uint16_t lastMv = 0;
+    bool started = false;
+    uint32_t lastCollarBreach = 0, lastCollarWarn = 0;
+    bool collarBreachSeen = false, collarWarnSeen = false;
+    uint32_t sirenStart = 0, nvrStart = 0;
+    bool sirenArmed = false, nvrArmed = false;
+    bool pendWake = false, pendClosed = false, pendStatus = false;
+    uint32_t lastBeacon = 0, lastStatus = 0;
+    bool beaconSent = false, statusSent = false;
+    uint8_t cmdType = 0, cmdLeft = 0;
+    uint16_t cmdArg = 0;
+    bool cmdDue = false; // a beacon just went out: the collar is listening
+};
+
+} // namespace base
