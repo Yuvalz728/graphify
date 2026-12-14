@@ -19,6 +19,8 @@ constexpr uint32_t RX_TAIL_MS = 3000; // GUESS: covers the beacon itself plus th
 // Gate pre-wake: stay tracking until gate closed AND in range this long
 constexpr uint32_t GATE_CLOSED_IN_RANGE_MS = 2UL * 60 * 1000;
 
+constexpr uint16_t GPS_ON_MAX_MIN = 7 * 24 * 60; // longest GPS_ON timeout: one week
+
 // GPS fix quality
 constexpr float MAX_HDOP = 2.5f;
 constexpr uint8_t MIN_SATS = 5;

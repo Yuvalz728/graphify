@@ -59,6 +59,8 @@ void CollarFsm::onBeacon(uint32_t now, int16_t rssi, int16_t gateMask)
 
 void CollarFsm::onGpsOn(uint32_t now, uint16_t timeoutMin)
 {
+    if (timeoutMin > GPS_ON_MAX_MIN)
+        timeoutMin = GPS_ON_MAX_MIN; // past ~24 days the millis() deadline would wrap and expire at once
     gpsOnUntil_ = timeoutMin ? now + timeoutMin * 60000UL : 0;
     wake(now, WAKE_GPS_ON);
 }

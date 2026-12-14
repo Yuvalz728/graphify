@@ -243,8 +243,19 @@ static void testRxWindow()
     CHECK(on * 9 <= 10 * P / 100); // radio on at most ~11% of the time (was 100%)
 }
 
+static void testLongGpsOnTimeout()
+{
+    CollarFsm f;
+    f.setZones(OUTER, 4, HOUSE, 4);
+    f.begin(0);
+    f.onGpsOn(1000, 60000); // ~41 days: capped, must not wrap and expire at once
+    f.tick(2000);
+    CHECK(f.state() == CollarState::TRACKING && (f.wakeReasons() & WAKE_GPS_ON));
+}
+
 int main()
 {
+    testLongGpsOnTimeout();
     testRxWindow();
     testBeaconGateMask();
     testGeofence();

@@ -148,9 +148,11 @@ ProcessMessage BaseControllerModule::handleReceived(const meshtastic_MeshPacket 
     bool ours = false;
     for (uint32_t id : sentIds)
         ours |= id && id == mp.id;
-    if (!ours && pl.size >= base::HEADER_LEN && (pl.bytes[0] == cp::GPS_ON || pl.bytes[0] == cp::GPS_OFF)) {
+    bool gpsOn = pl.size >= base::HEADER_LEN + sizeof(cp::GpsOn) && pl.bytes[0] == cp::GPS_ON; // truncated GPS_ON is dropped
+    bool gpsOff = pl.size >= base::HEADER_LEN && pl.bytes[0] == cp::GPS_OFF;
+    if (!ours && (gpsOn || gpsOff)) {
         const uint8_t *b = pl.bytes + base::HEADER_LEN;
-        uint16_t arg = pl.bytes[0] == cp::GPS_ON && pl.size >= base::HEADER_LEN + 2 ? (uint16_t)(b[0] | b[1] << 8) : 0;
+        uint16_t arg = gpsOn ? (uint16_t)(b[0] | b[1] << 8) : 0;
         LOG_INFO("DogBase: relaying 0x%02x to the collar after the next beacons", pl.bytes[0]);
         logic.onCollarCommand(pl.bytes[0], arg);
     }

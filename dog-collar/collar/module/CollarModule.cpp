@@ -53,7 +53,9 @@ ProcessMessage CollarModule::handleReceived(const meshtastic_MeshPacket &mp)
         rxWin.onBeacon(now);
         break;
     case GPS_ON: {
-        uint16_t minutes = n >= 2 ? (uint16_t)(b[0] | b[1] << 8) : 0;
+        if (n < 2)
+            return ProcessMessage::STOP; // truncated: don't read it as "on until GPS_OFF"
+        uint16_t minutes = (uint16_t)(b[0] | b[1] << 8);
         fsm.onGpsOn(now, minutes);
         break;
     }
