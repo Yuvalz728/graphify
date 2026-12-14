@@ -3,6 +3,12 @@
 #pragma once
 #include "../core/geofence.h"
 
+// Delete this line once the real coordinates are in. Until then every build warns: alerts would be for the wrong place.
+#define DOG_ZONES_ARE_PLACEHOLDERS
+#ifdef DOG_ZONES_ARE_PLACEHOLDERS
+#pragma message("zones.h still has placeholder fence/house coordinates: geofence alerts will be wrong")
+#endif
+
 static const LatLon OUTER_POLYGON[] = {
     {32.000000, 35.000000}, // TODO real corner 1
     {32.000000, 35.000530}, // TODO real corner 2  (~50 m east)

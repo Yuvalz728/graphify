@@ -27,7 +27,7 @@ fi
 if ! grep -q "new BaseControllerModule" "$mods"; then
     sed -i.bak 's|^    // new ReplyModule();|    // new ReplyModule();\n#ifdef DOG_BASE_CONTROLLER\n    baseControllerModule = new BaseControllerModule();\n#endif|' "$mods"
 fi
-grep -q "new BaseControllerModule" "$mods" || { echo "Modules.cpp patch failed" >&2; exit 1; }
+grep -q "BaseControllerModule.h" "$mods" && grep -q "new BaseControllerModule" "$mods" || { echo "Modules.cpp patch failed" >&2; exit 1; }
 
 # 2. Node-wide hard duty-cycle cap: Router::send refuses any packet once the
 #    rolling-hour TX share passes this, whatever module sent it.
