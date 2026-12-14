@@ -21,6 +21,8 @@ class BaseControllerModule : public SinglePortModule, private concurrency::OSThr
     uint32_t lastInaRead = 0;
     bool inaOk = false;
     uint16_t inaMv = 0;
+    uint32_t sentIds[4] = {}; // our own frames come back through loopback: never relay them again
+    uint8_t sentIdx = 0;
     void send(const base::Msg &m);
 };
 

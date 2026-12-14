@@ -222,8 +222,37 @@ static void test_proto_encode()
     CHECK(buf[4] == (13600 & 0xFF) && buf[5] == (13600 >> 8));
 }
 
+static void test_collar_command_follows_beacons()
+{
+    BaseLogic b;
+    uint32_t t = 0;
+    run(b, healthy(), t, 1000);
+    drainHas(b, t, cp::BEACON); // boot status + beacon
+    b.onCollarCommand(cp::GPS_ON, 60);
+    Msg m;
+    CHECK(!b.nextMessage(t, true, true, m)); // collar asleep: wait for the next beacon
+    for (int i = 0; i < BaseLogic::CMD_REPEATS; i++) {
+        t += 60000;
+        CHECK(b.nextMessage(t, true, true, m) && m.type == cp::BEACON);
+        CHECK(b.nextMessage(t + 50, true, true, m) && m.type == cp::GPS_ON && m.arg == 60 && m.priority);
+        CHECK(!b.nextMessage(t + 100, true, true, m));
+    }
+    t += 60000;
+    CHECK(b.nextMessage(t, true, true, m) && m.type == cp::BEACON);
+    CHECK(!b.nextMessage(t + 50, true, true, m)); // repeats used up
+    // no airtime right after a beacon: that repeat is kept for the next one
+    b.onCollarCommand(cp::GPS_OFF, 0);
+    t += 60000;
+    CHECK(b.nextMessage(t, true, true, m) && m.type == cp::BEACON);
+    CHECK(!b.nextMessage(t + 50, true, false, m));
+    t += 60000;
+    CHECK(b.nextMessage(t, true, true, m) && m.type == cp::BEACON);
+    CHECK(b.nextMessage(t + 50, true, true, m) && m.type == cp::GPS_OFF);
+}
+
 int main()
 {
+    test_collar_command_follows_beacons();
     test_boot_sends_status_and_beacon();
     test_gate_open_sends_wake_then_closed();
     test_gate_wake_waits_for_airtime();

@@ -76,8 +76,23 @@ void BaseLogic::onCollarAlert(uint8_t code, uint32_t now)
     }
 }
 
+void BaseLogic::onCollarCommand(uint8_t type, uint16_t arg)
+{
+    cmdType = type; // newest command wins
+    cmdArg = arg;
+    cmdLeft = CMD_REPEATS;
+}
+
 bool BaseLogic::nextMessage(uint32_t now, bool allowRoutine, bool allowPriority, Msg &out)
 {
+    if (cmdDue) {
+        cmdDue = false; // only the frame right after a beacon lands in the collar's window
+        if (allowPriority && cmdLeft) {
+            cmdLeft--;
+            out = {cmdType, true, cmdArg};
+            return true;
+        }
+    }
     if (allowPriority && pendWake) {
         pendWake = false;
         out = {collar_proto::GPS_WAKE, true};
@@ -100,6 +115,7 @@ bool BaseLogic::nextMessage(uint32_t now, bool allowRoutine, bool allowPriority,
     if (allowRoutine && (!beaconSent || now - lastBeacon >= cfg.beaconMs)) {
         beaconSent = true;
         lastBeacon = now;
+        cmdDue = cmdLeft > 0;
         out = {collar_proto::BEACON, false};
         return true;
     }

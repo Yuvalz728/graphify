@@ -33,6 +33,7 @@ extends = env:heltec-mesh-node-t114
 build_flags = ${env:heltec-mesh-node-t114.build_flags}
   -DDOG_COLLAR
   -DDOG_DUTY_CYCLE_PERCENT=1.0f
+;  -DDOG_RX_DUTY              ; radio sleeps between base beacons (battery). Needs the matching base firmware.
 ;  -DCOLLAR_BUZZER_PIN=<pin>   ; set once the buzzer is wired
 ;  -DCOLLAR_VIBE_PIN=<pin>     ; set once the vibration motor driver is wired
 INI

@@ -1,7 +1,7 @@
 # Collar node firmware (Heltec Mesh Node T114)
 
 > **Questions for you (nothing blocked tonight):**
-> 1. **Battery target is at risk.** Meshtastic keeps the SX1262 in receive all the time (~5 mA for the radio alone), so idle life is probably about a week, not 2 to 4 weeks. Measure it first. If it falls short, the fix is a duty-cycled receive schedule. That is a plan change, so I didn't start it.
+> 1. **Battery:** Meshtastic keeps the receiver on all the time (~5 mA), about a week per charge. Build with `-DDOG_RX_DUTY` and the radio sleeps between base beacons (on ~10% of the time while idle, always on while tracking). Measure it with [../BENCH_TEST.md](../BENCH_TEST.md) step 4.
 > 2. **Repo:** this lives in `graphify` under `dog-collar/` only because I can't create a repo unless you ask. Say "create dog-collar-firmware" and it moves.
 > 3. **Buzzer and vibration pins:** the T114 has neither, so both are disabled (`-1`) until you wire them.
 

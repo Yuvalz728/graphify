@@ -76,6 +76,7 @@ struct Outputs {
 struct Msg {
     uint8_t type = 0;      // collar_proto::MsgType
     bool priority = false; // priority may use the full 1% budget, routine stops at 60%
+    uint16_t arg = 0;      // GPS_ON: timeout_min
 };
 
 class BaseLogic
@@ -88,6 +89,11 @@ class BaseLogic
 
     // A collar ALERT frame arrived.
     void onCollarAlert(uint8_t code, uint32_t now);
+
+    // GPS_ON / GPS_OFF for the collar heard from the phone or another node. The collar's radio
+    // sleeps between beacons, so it is re-sent right after each of the next CMD_REPEATS beacons.
+    void onCollarCommand(uint8_t type, uint16_t arg);
+    static constexpr uint8_t CMD_REPEATS = 3;
 
     // Next frame to send, highest priority first. allowRoutine/allowPriority say
     // whether airtime is available for each class. Returns false if nothing to send.
@@ -114,6 +120,9 @@ class BaseLogic
     bool pendWake = false, pendClosed = false, pendStatus = false;
     uint32_t lastBeacon = 0, lastStatus = 0;
     bool beaconSent = false, statusSent = false;
+    uint8_t cmdType = 0, cmdLeft = 0;
+    uint16_t cmdArg = 0;
+    bool cmdDue = false; // a beacon just went out: the collar is listening
 };
 
 } // namespace base

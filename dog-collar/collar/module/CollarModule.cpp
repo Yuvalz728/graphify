@@ -7,6 +7,9 @@
 #include "gps/GPS.h"
 #include "main.h"
 #include "zones.h"
+#ifdef DOG_RX_DUTY
+#include "mesh/RadioLibInterface.h"
+#endif
 #include <Arduino.h>
 
 using namespace collar_proto;
@@ -47,6 +50,7 @@ ProcessMessage CollarModule::handleReceived(const meshtastic_MeshPacket &mp)
         if (!mp.has_rx_rssi || mp.via_mqtt || mp.hop_start != mp.hop_limit)
             return ProcessMessage::STOP;
         fsm.onBeacon(now, mp.rx_rssi, n >= 1 ? b[0] : -1);
+        rxWin.onBeacon(now);
         break;
     case GPS_ON: {
         uint16_t minutes = n >= 2 ? (uint16_t)(b[0] | b[1] << 8) : 0;
@@ -92,6 +96,7 @@ int32_t CollarModule::runOnce()
     }
     fsm.tick(now);
     applyOutputs(now);
+    updateRadioSleep(now);
     return buzzStep ? BUZZ_STEP_MS : TICK_MS;
 }
 
@@ -177,4 +182,26 @@ void CollarModule::setAlarmPins(bool on)
         digitalWrite(COLLAR_BUZZER_PIN, on ? HIGH : LOW);
     if (COLLAR_VIBE_PIN >= 0)
         digitalWrite(COLLAR_VIBE_PIN, on ? HIGH : LOW);
+}
+
+// Battery: the receiver draws ~5 mA, so while IDLE it sleeps except in a short window around each base beacon.
+// TRACKING keeps it on, so commands land at once. Off unless built with -DDOG_RX_DUTY.
+void CollarModule::updateRadioSleep(uint32_t now)
+{
+#ifdef DOG_RX_DUTY
+    auto *r = static_cast<RadioLibInterface *>(RadioInterface::active);
+    if (!r)
+        return;
+    if (fsm.state() == CollarState::TRACKING || rxWin.listen(now)) {
+        if (radioSlept) {
+            r->startReceive();
+            radioSlept = false;
+        }
+    } else if (r->canSleep(false)) { // false while sending or mid-packet
+        r->sleep(); // repeated every tick: Meshtastic re-arms receive after its own TX
+        radioSlept = true;
+    }
+#else
+    (void)now;
+#endif
 }

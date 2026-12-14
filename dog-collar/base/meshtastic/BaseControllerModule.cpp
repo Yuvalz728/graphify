@@ -34,6 +34,7 @@ BaseControllerModule::BaseControllerModule()
         digitalWrite(pin, LOW);
         pinMode(pin, OUTPUT);
     }
+    loopbackOk = true; // see GPS_ON / GPS_OFF the phone sends through this node, to relay them to the collar
 }
 
 // INA219 bus-voltage register (0x02): bits 15..3 in 4 mV steps; needs no calibration,
@@ -119,6 +120,9 @@ void BaseControllerModule::send(const base::Msg &m)
     } else if (m.type == cp::BASE_STATUS) {
         cp::BaseStatus s{logic.faults(), logic.battMv()};
         n = base::encode(buf, cp::BASE_STATUS, seq++, &s, sizeof(s));
+    } else if (m.type == cp::GPS_ON) {
+        cp::GpsOn g{m.arg};
+        n = base::encode(buf, cp::GPS_ON, seq++, &g, sizeof(g));
     } else {
         n = base::encode(buf, m.type, seq++);
     }
@@ -129,6 +133,7 @@ void BaseControllerModule::send(const base::Msg &m)
     p->decoded.payload.size = n;
     memcpy(p->decoded.payload.bytes, buf, n);
     LOG_DEBUG("DogBase: send type 0x%02x len %u", m.type, (unsigned)n);
+    sentIds[sentIdx++ % 4] = p->id;
     service->sendToMesh(p);
 }
 
@@ -139,6 +144,15 @@ ProcessMessage BaseControllerModule::handleReceived(const meshtastic_MeshPacket 
         uint8_t code = pl.bytes[base::HEADER_LEN];
         LOG_WARN("DogBase: collar ALERT code %u from 0x%08x", code, mp.from);
         logic.onCollarAlert(code, millis());
+    }
+    bool ours = false;
+    for (uint32_t id : sentIds)
+        ours |= id && id == mp.id;
+    if (!ours && pl.size >= base::HEADER_LEN && (pl.bytes[0] == cp::GPS_ON || pl.bytes[0] == cp::GPS_OFF)) {
+        const uint8_t *b = pl.bytes + base::HEADER_LEN;
+        uint16_t arg = pl.bytes[0] == cp::GPS_ON && pl.size >= base::HEADER_LEN + 2 ? (uint16_t)(b[0] | b[1] << 8) : 0;
+        LOG_INFO("DogBase: relaying 0x%02x to the collar after the next beacons", pl.bytes[0]);
+        logic.onCollarCommand(pl.bytes[0], arg);
     }
     return ProcessMessage::CONTINUE; // let the phone app see it too
 }

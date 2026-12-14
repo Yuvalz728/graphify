@@ -12,6 +12,10 @@ constexpr int16_t YARD_EDGE_RSSI_DBM = -110;   // GUESS: calibrate at the fence 
 constexpr uint8_t LOW_RSSI_BEACONS_TO_WAKE = 3; // GUESS: "RSSI stays below" = 3 consecutive beacons
 constexpr uint8_t STEADY_BEACONS_TO_IDLE = 5;
 
+// Radio sleep between beacons while IDLE (build flag DOG_RX_DUTY). Window = LEAD before to LEAD+TAIL after.
+constexpr uint32_t RX_LEAD_MS = 1500; // GUESS: base timer jitter + Meshtastic TX delay; widen if beacons are missed
+constexpr uint32_t RX_TAIL_MS = 3000; // GUESS: covers the beacon itself plus the command the base relays right after it
+
 // Gate pre-wake: stay tracking until gate closed AND in range this long
 constexpr uint32_t GATE_CLOSED_IN_RANGE_MS = 2UL * 60 * 1000;
 

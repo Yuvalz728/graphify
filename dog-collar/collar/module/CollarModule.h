@@ -3,6 +3,7 @@
 #pragma once
 #include "../core/airtime.h"
 #include "../core/collar_fsm.h"
+#include "../core/rx_window.h"
 #include "SinglePortModule.h"
 #include "concurrency/OSThread.h"
 
@@ -29,6 +30,7 @@ class CollarModule : public SinglePortModule, private concurrency::OSThread
     void send(uint8_t type, const void *payload, uint8_t len, bool urgent);
     void fillPosition(void *pos);
     void setAlarmPins(bool on);
+    void updateRadioSleep(uint32_t now);
 
     CollarFsm fsm;
     AirtimeLimiter airtime;
@@ -36,6 +38,8 @@ class CollarModule : public SinglePortModule, private concurrency::OSThread
     uint32_t lastFixTime = 0; // localPosition.time of the last fix fed to the FSM
     uint8_t buzzStep = 0;     // >0 while a beep/vibe pattern is running
     uint8_t pendingAlert = 0; // alert held back by the airtime limiter
+    RxWindow rxWin;
+    bool radioSlept = false; // we put the radio to sleep and must wake it for the next window
 };
 
 extern CollarModule *collarModule;

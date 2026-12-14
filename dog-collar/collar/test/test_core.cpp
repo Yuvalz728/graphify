@@ -3,6 +3,7 @@
 #include "../core/airtime.h"
 #include "../core/collar_fsm.h"
 #include "../core/config.h"
+#include "../core/rx_window.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -208,8 +209,43 @@ static void testBeaconGateMask()
     CHECK(f.state() == CollarState::IDLE);
 }
 
+static void testRxWindow()
+{
+    using namespace collar_cfg;
+    const uint32_t P = BEACON_PERIOD_MS, T0 = 1000000;
+    RxWindow w;
+    CHECK(w.listen(T0));                     // not synced: always on
+    w.onBeacon(T0);
+    CHECK(w.listen(T0 + RX_TAIL_MS - 1));    // command right after the beacon
+    CHECK(!w.listen(T0 + RX_TAIL_MS + 10));  // then asleep
+    CHECK(!w.listen(T0 + P / 2));
+    CHECK(!w.listen(T0 + P - RX_LEAD_MS - 10));
+    CHECK(w.listen(T0 + P - RX_LEAD_MS + 10)); // opens early for the next beacon
+    CHECK(w.listen(T0 + P + RX_LEAD_MS + RX_TAIL_MS - 10));
+    CHECK(!w.listen(T0 + P + RX_LEAD_MS + RX_TAIL_MS + 10));
+    CHECK(w.listen(T0 + 2 * P - 2 * RX_LEAD_MS + 10)); // one beacon missed: window is twice as wide
+    CHECK(!w.listen(T0 + 2 * P - 2 * RX_LEAD_MS - 10));
+    CHECK(w.listen(T0 + (MISSED_BEACONS_TO_WAKE + 1) * P + P / 3)); // lost sync: always on
+    w.onBeacon(T0 + 5 * P);
+    CHECK(!w.listen(T0 + 5 * P + P / 2)); // resynced
+    uint32_t wrap = 0xFFFFFFFFu - 1000;   // millis() wrap
+    w.onBeacon(wrap);
+    CHECK(!w.listen(wrap + P / 2));
+    CHECK(w.listen(wrap + P));
+    // Idle radio-on share, for the battery estimate
+    w.onBeacon(T0);
+    uint32_t on = 0;
+    for (uint32_t t = T0; t < T0 + 10 * P; t += 100) {
+        if ((t - T0) % P == 0)
+            w.onBeacon(t); // base beacons on time
+        on += w.listen(t);
+    }
+    CHECK(on * 9 <= 10 * P / 100); // radio on at most ~11% of the time (was 100%)
+}
+
 int main()
 {
+    testRxWindow();
     testBeaconGateMask();
     testGeofence();
     testAirtime();
