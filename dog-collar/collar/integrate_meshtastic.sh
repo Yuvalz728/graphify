@@ -8,20 +8,25 @@ MT=${1:?path to meshtastic firmware checkout}
 HERE=$(cd "$(dirname "$0")" && pwd)
 DST="$MT/src/modules/dog_collar"
 
+rm -rf "$DST" # drop files removed or renamed since the last run
 mkdir -p "$DST/collar" "$DST/shared"
 cp -r "$HERE/core" "$HERE/module" "$DST/collar/"
 cp "$HERE/../shared/collar_proto.h" "$DST/shared/"
 
 MOD="$MT/src/modules/Modules.cpp"
-if ! grep -q DOG_COLLAR "$MOD"; then
-    sed -i '0,/#include "configuration.h"/s||#include "configuration.h"\n#ifdef DOG_COLLAR\n#include "modules/dog_collar/collar/module/CollarModule.h"\n#endif|' "$MOD"
-    sed -i 's|^\(\s*\)// new ReplyModule();|&\n#ifdef DOG_COLLAR\n\1collarModule = new CollarModule();\n#endif|' "$MOD"
+# Each patch has its own guard, so a run that stopped halfway is finished by the next one.
+# Needs GNU sed. On macOS: brew install gnu-sed, then PATH="$(brew --prefix)/opt/gnu-sed/libexec/gnubin:$PATH".
+if ! grep -q "CollarModule.h" "$MOD"; then
+    sed -i.bak '0,/#include "configuration.h"/s||#include "configuration.h"\n#ifdef DOG_COLLAR\n#include "modules/dog_collar/collar/module/CollarModule.h"\n#endif|' "$MOD"
+fi
+if ! grep -q "new CollarModule" "$MOD"; then
+    sed -i.bak 's|^\(\s*\)// new ReplyModule();|&\n#ifdef DOG_COLLAR\n\1collarModule = new CollarModule();\n#endif|' "$MOD"
 fi
 
 # Node-wide hard cap at 1% duty cycle (Israel), shared with the base build.
 RI="$MT/src/mesh/RadioInterface.cpp"
 if ! grep -q DOG_DUTY_CYCLE_PERCENT "$RI"; then
-    sed -i '/^float getEffectiveDutyCycle()/{n;s|^{$|{\n#ifdef DOG_DUTY_CYCLE_PERCENT\n    return DOG_DUTY_CYCLE_PERCENT;\n#endif|}' "$RI"
+    sed -i.bak '/^float getEffectiveDutyCycle()/{n;s|^{$|{\n#ifdef DOG_DUTY_CYCLE_PERCENT\n    return DOG_DUTY_CYCLE_PERCENT;\n#endif|}' "$RI"
 fi
 
 INI="$MT/variants/nrf52840/heltec_mesh_node_t114/platformio.ini"
@@ -40,4 +45,5 @@ INI
 fi
 [ "$(grep -c "ifdef DOG_COLLAR" "$MOD")" = 2 ] || { echo "Modules.cpp patch failed" >&2; exit 1; }
 grep -q 'return DOG_DUTY_CYCLE_PERCENT' "$RI" || { echo "RadioInterface.cpp patch failed" >&2; exit 1; }
+rm -f "$MOD.bak" "$RI.bak"
 echo "OK: collar module wired into $MT"

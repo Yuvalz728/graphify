@@ -23,7 +23,7 @@ struct GpsFix {
 struct CollarOutputs {
     bool gpsPower = false;
     bool sendPosition = false;
-    uint8_t sendAlert = 0; // collar_proto::AlertCode, 0 = none
+    uint8_t sendAlerts = 0; // bit (1 << code) per collar_proto::AlertCode; several can be raised at once
     bool buzz = false;     // start one local beep + vibration pattern
 };
 

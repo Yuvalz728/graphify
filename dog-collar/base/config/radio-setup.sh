@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # One-time radio settings for a dog-collar node (base or collar), over USB, using the
 # official Meshtastic CLI (pip install meshtastic).
-#   ./radio-setup.sh <serial-port> <psk>
+#   ./radio-setup.sh <serial-port>        (asks for the PSK, so it stays out of shell history)
 #   PSK: generate ONCE with `openssl rand -base64 32` and use the same value on both nodes.
 # Israel: 915-920 MHz only, never 868. 918.5 MHz sits inside SG_923 (917-925 MHz).
 set -euo pipefail
-PORT=${1:?usage: radio-setup.sh <serial-port> <base64-psk>}
-PSK=${2:?usage: radio-setup.sh <serial-port> <base64-psk>}
+PORT=${1:?usage: radio-setup.sh <serial-port>}
+PSK=${2:-}
+if [ -z "$PSK" ]; then read -rsp "Channel PSK (base64): " PSK; echo; fi
+[ -n "$PSK" ] || { echo "no PSK given" >&2; exit 1; }
 
 meshtastic --port "$PORT" \
   --set lora.region SG_923 \

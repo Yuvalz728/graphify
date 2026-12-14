@@ -57,7 +57,8 @@ git clone https://github.com/meshtastic/firmware.git && cd firmware
 git submodule update --init
 <this repo>/dog-collar/base/meshtastic/apply.sh .
 pio run -e dog-base -t upload
-<this repo>/dog-collar/base/config/radio-setup.sh /dev/ttyUSB0 "$(openssl rand -base64 32)"  # same PSK on the collar!
+openssl rand -base64 32   # once; keep it in your password manager, the collar needs the same key
+<this repo>/dog-collar/base/config/radio-setup.sh /dev/ttyUSB0   # paste the key when asked
 ```
 
 ## Tests

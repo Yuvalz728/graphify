@@ -37,7 +37,7 @@ class CollarModule : public SinglePortModule, private concurrency::OSThread
     uint8_t seq = 0;
     uint32_t lastFixTime = 0; // localPosition.time of the last fix fed to the FSM
     uint8_t buzzStep = 0;     // >0 while a beep/vibe pattern is running
-    uint8_t pendingAlert = 0; // alert held back by the airtime limiter
+    uint8_t pendingAlerts = 0; // alert bits held back by the airtime limiter
     RxWindow rxWin;
     bool radioSlept = false; // we put the radio to sleep and must wake it for the next window
 };

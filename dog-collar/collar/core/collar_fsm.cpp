@@ -68,8 +68,7 @@ void CollarFsm::onBattery(uint8_t pct)
     battPct_ = pct;
     if (pct < LOW_BATT_PCT && !lowBattAlerted_) {
         lowBattAlerted_ = true;
-        if (!out.sendAlert)
-            out.sendAlert = collar_proto::ALERT_BATTERY_LOW;
+        out.sendAlerts |= 1 << collar_proto::ALERT_BATTERY_LOW;
     } else if (pct >= LOW_BATT_PCT + 5) {
         lowBattAlerted_ = false; // re-arm after charging
     }
@@ -113,10 +112,10 @@ void CollarFsm::onFix(uint32_t now, const GpsFix &fix)
     gpsFault_ = false;
 
     if (outsideOuter() && !wasOutside) {
-        out.sendAlert = collar_proto::ALERT_OUTSIDE_OUTER;
+        out.sendAlerts |= 1 << collar_proto::ALERT_OUTSIDE_OUTER;
         out.buzz = true;
     } else if (insideHouse() && !wasHouse) {
-        out.sendAlert = collar_proto::ALERT_INSIDE_HOUSE;
+        out.sendAlerts |= 1 << collar_proto::ALERT_INSIDE_HOUSE;
         out.buzz = true;
     }
     if (!sentFirst_ || (breached() != wasBreached)) {
@@ -166,7 +165,7 @@ void CollarFsm::tick(uint32_t now)
 
     if (!gpsFault_ && now - lastFixMs_ >= GPS_NO_FIX_FAULT_MS) {
         gpsFault_ = true; // sensor error is a fault: report it, keep the GPS on and keep trying
-        out.sendAlert = collar_proto::ALERT_GPS_FAULT;
+        out.sendAlerts |= 1 << collar_proto::ALERT_GPS_FAULT;
     }
 
     uint32_t period = battPct_ < LOW_BATT_PCT ? STREAM_PERIOD_LOWBATT_MS : STREAM_PERIOD_MS;

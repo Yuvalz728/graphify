@@ -82,7 +82,7 @@ static void testLostBaseWakeAndReturn()
         f.tick(now += 1000);
     CHECK(f.state() == CollarState::TRACKING && (f.wakeReasons() & WAKE_LOST_BASE) && f.out.gpsPower);
     f.onFix(now, fixAt(120, 50)); // 20 m outside
-    CHECK(f.out.sendAlert == collar_proto::ALERT_OUTSIDE_OUTER && f.out.buzz && f.out.sendPosition);
+    CHECK((f.out.sendAlerts & 1 << collar_proto::ALERT_OUTSIDE_OUTER) && f.out.buzz && f.out.sendPosition);
     f.out = CollarOutputs{true};
     // streaming every 60 s
     f.tick(now += 60000);
@@ -163,7 +163,7 @@ static void testBadFixIgnoredAndFault()
     CHECK(!f.hasGoodFix() && !f.outsideOuter());
     for (int s = 0; s < 5 * 60; s++)
         f.tick(now += 1000);
-    CHECK(f.gpsFault() && f.out.sendAlert == collar_proto::ALERT_GPS_FAULT);
+    CHECK(f.gpsFault() && (f.out.sendAlerts & 1 << collar_proto::ALERT_GPS_FAULT));
 }
 
 static void testHouseAndLowBattStream()
@@ -172,10 +172,10 @@ static void testHouseAndLowBattStream()
     CollarFsm f = makeFsm(now);
     f.onGpsOn(now, 0);
     f.onFix(now, fixAt(50, 50));
-    CHECK(f.out.sendAlert == collar_proto::ALERT_INSIDE_HOUSE && f.out.buzz);
+    CHECK((f.out.sendAlerts & 1 << collar_proto::ALERT_INSIDE_HOUSE) && f.out.buzz);
     f.out = CollarOutputs{true};
     f.onBattery(25);
-    CHECK(f.out.sendAlert == collar_proto::ALERT_BATTERY_LOW);
+    CHECK((f.out.sendAlerts & 1 << collar_proto::ALERT_BATTERY_LOW));
     f.out = CollarOutputs{true};
     f.tick(now += 60000);
     CHECK(!f.out.sendPosition); // low battery: 15 min period

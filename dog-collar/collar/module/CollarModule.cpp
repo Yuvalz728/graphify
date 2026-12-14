@@ -77,17 +77,18 @@ int32_t CollarModule::runOnce()
 {
     uint32_t now = millis();
 
-    if (buzzStep) { // non-blocking beep/vibe pattern
+    if (buzzStep) { // non-blocking beep/vibe pattern; the FSM below keeps running
         setAlarmPins(buzzStep % 2 == 0);
         if (--buzzStep == 0)
             setAlarmPins(false);
-        return BUZZ_STEP_MS;
     }
 
     if (powerStatus && powerStatus->getHasBattery())
         fsm.onBattery(powerStatus->getBatteryChargePercent());
 
-    if (fsm.state() == CollarState::TRACKING && localPosition.time != lastFixTime && localPosition.latitude_i) {
+    if (fsm.state() != CollarState::TRACKING)
+        lastFixTime = localPosition.time; // a fix from an earlier tracking session is stale: only count new ones
+    else if (localPosition.time != lastFixTime && localPosition.latitude_i) {
         lastFixTime = localPosition.time;
         GpsFix fix{{localPosition.latitude_i * 1e-7, localPosition.longitude_i * 1e-7},
                    localPosition.HDOP ? localPosition.HDOP / 100.0f : 99.0f, // HDOP is in 1/100; 0 = unknown = reject
@@ -114,18 +115,19 @@ void CollarModule::applyOutputs(uint32_t now)
         o.buzz = false;
         setIntervalFromNow(0);
     }
-    if (o.sendAlert) {
-        pendingAlert = o.sendAlert; // newest alert wins if one is still waiting for airtime
-        o.sendAlert = 0;
-    }
-    if (pendingAlert) {
+    pendingAlerts |= o.sendAlerts;
+    o.sendAlerts = 0;
+    for (uint8_t code = 1; code < 8 && pendingAlerts; code++) { // lowest code first: breaches before warnings
+        if (!(pendingAlerts & 1 << code))
+            continue;
         Alert a{};
-        a.code = pendingAlert;
+        a.code = code;
         fillPosition(&a.pos);
         uint8_t before = seq;
         send(ALERT, &a, sizeof(a), true);
-        if (seq != before)
-            pendingAlert = 0;
+        if (seq == before)
+            break; // no airtime: keep the rest for the next tick
+        pendingAlerts &= ~(1 << code);
     }
     if (o.sendPosition) {
         Position p{};
