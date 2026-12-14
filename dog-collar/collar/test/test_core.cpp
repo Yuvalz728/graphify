@@ -53,6 +53,10 @@ static void testAirtime()
     CHECK(sent == 36);
     CHECK(!a.canSend(now + 30 * 60000, 1000)); // still within the hour
     CHECK(a.canSend(now + 61 * 60000, 1000));  // window rolled
+    AirtimeLimiter b(36000);
+    b.record(59000, 36000);                     // sent at 0:59
+    CHECK(!b.canSend(60 * 60000, 1000));        // 59 min 1 s later: still inside the hour
+    CHECK(b.canSend(61 * 60000, 1000));
 }
 
 static void beacon(CollarFsm &f, uint32_t &now, int n, int16_t rssi = -80)

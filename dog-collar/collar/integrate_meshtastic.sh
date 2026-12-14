@@ -30,8 +30,9 @@ if ! grep -q DOG_DUTY_CYCLE_PERCENT "$RI"; then
 fi
 
 INI="$MT/variants/nrf52840/heltec_mesh_node_t114/platformio.ini"
-if ! grep -q dog-collar-t114 "$INI"; then
-    cat >>"$INI" <<'INI'
+# The env block is always the last thing in this file: drop it and write it fresh, so flag changes reach old checkouts.
+sed -i.bak '/^\[env:dog-collar-t114\]/,$d' "$INI" && rm -f "$INI.bak"
+cat >>"$INI" <<'INI'
 
 [env:dog-collar-t114]
 extends = env:heltec-mesh-node-t114
@@ -42,7 +43,6 @@ build_flags = ${env:heltec-mesh-node-t114.build_flags}
 ;  -DCOLLAR_BUZZER_PIN=<pin>   ; set once the buzzer is wired
 ;  -DCOLLAR_VIBE_PIN=<pin>     ; set once the vibration motor driver is wired
 INI
-fi
 [ "$(grep -c "ifdef DOG_COLLAR" "$MOD")" = 2 ] || { echo "Modules.cpp patch failed" >&2; exit 1; }
 grep -q 'return DOG_DUTY_CYCLE_PERCENT' "$RI" || { echo "RadioInterface.cpp patch failed" >&2; exit 1; }
 rm -f "$MOD.bak" "$RI.bak"

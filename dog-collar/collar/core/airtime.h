@@ -14,8 +14,8 @@ class AirtimeLimiter
     uint32_t usedMs(uint32_t nowMs);
 
   private:
-    // shortcut: 60 one-minute buckets, so a send can be up to 1 min "older" than real; fine for a 1 h window.
-    static constexpr uint8_t BUCKETS = 60;
+    // One-minute buckets kept for 61 minutes: airtime counts for 60-61 min, never less than the legal hour.
+    static constexpr uint8_t BUCKETS = 61;
     uint32_t bucket_[BUCKETS] = {};
     uint32_t bucketMinute_[BUCKETS] = {};
     uint32_t budget_;
