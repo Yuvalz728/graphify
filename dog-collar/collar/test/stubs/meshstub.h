@@ -5,7 +5,8 @@
 #include <string.h>
 typedef uint32_t NodeNum;
 #define NODENUM_BROADCAST UINT32_MAX
-#define LOG_WARN(...)
+#define LOG_WARN(...) do {} while (0)
+#define LOG_ERROR(...) do {} while (0)
 typedef enum { meshtastic_PortNum_PRIVATE_APP = 256 } meshtastic_PortNum;
 typedef enum { meshtastic_MeshPacket_Priority_DEFAULT = 64, meshtastic_MeshPacket_Priority_ALERT = 110 } meshtastic_MeshPacket_Priority;
 struct meshtastic_Data { meshtastic_PortNum portnum; struct { uint16_t size; uint8_t bytes[233]; } payload; };

@@ -35,6 +35,10 @@ Outputs BaseLogic::tick(const Inputs &in, uint32_t now)
     bool warn = collarWarnSeen && now - lastCollarWarn < cfg.collarLatchMs;
     m = breach ? (m | F_COLLAR_BREACH) : (m & ~F_COLLAR_BREACH);
     m = warn ? (m | F_COLLAR_WARN) : (m & ~F_COLLAR_WARN);
+    if (!started)
+        lastCollarHeard = now; // give the collar collarSilentMs after boot
+    bool silent = now - lastCollarHeard >= cfg.collarSilentMs;
+    m = silent ? (m | F_COLLAR_SILENT) : (m & ~F_COLLAR_SILENT);
 
     uint16_t old = faultMask;
     uint8_t oldGates = (old >> F_GATE_SHIFT) & 0x0F, newGates = (m >> F_GATE_SHIFT) & 0x0F;
@@ -54,10 +58,18 @@ Outputs BaseLogic::tick(const Inputs &in, uint32_t now)
     }
     if (!(m & SIREN_MASK))
         sirenArmed = false;
+    if (m & F_COLLAR_SILENT & ~old) {
+        chirpStart = now;
+        chirpArmed = true;
+    }
     faultMask = m;
 
     Outputs o;
     o.siren = sirenArmed && now - sirenStart < cfg.sirenMaxMs;
+    if (chirpArmed && now - chirpStart < cfg.chirpMs)
+        o.siren = true;
+    else
+        chirpArmed = false;
     o.nvr = nvrArmed && now - nvrStart < cfg.nvrPulseMs;
     if (!o.nvr)
         nvrArmed = false;

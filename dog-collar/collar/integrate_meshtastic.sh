@@ -11,7 +11,7 @@ DST="$MT/src/modules/dog_collar"
 rm -rf "$DST" # drop files removed or renamed since the last run
 mkdir -p "$DST/collar" "$DST/shared"
 cp -r "$HERE/core" "$HERE/module" "$DST/collar/"
-cp "$HERE/../shared/collar_proto.h" "$DST/shared/"
+cp "$HERE"/../shared/*.h "$DST/shared/"
 
 MOD="$MT/src/modules/Modules.cpp"
 # Each patch has its own guard, so a run that stopped halfway is finished by the next one.
@@ -39,6 +39,10 @@ extends = env:heltec-mesh-node-t114
 build_flags = ${env:heltec-mesh-node-t114.build_flags}
   -DDOG_COLLAR
   -DDOG_DUTY_CYCLE_PERCENT=1.0f
+  '-DDOG_AUTH_KEY="${sysenv.DOG_AUTH_KEY}"'  ; signing secret, same as the base. Never commit it.
+  -DDOG_BASE_NODE=${sysenv.DOG_BASE_NODE}      ; collar obeys only this node
+  -DDOG_COLLAR_NODE=${sysenv.DOG_COLLAR_NODE}
+  -DDOG_READ_PROTECT                          ; lock the debug port so keys can't be read out (USB updates still work)
 ;  -DDOG_RX_DUTY              ; radio sleeps between base beacons (battery). Needs the matching base firmware.
 ;  -DCOLLAR_BUZZER_PIN=<pin>   ; set once the buzzer is wired
 ;  -DCOLLAR_VIBE_PIN=<pin>     ; set once the vibration motor driver is wired
