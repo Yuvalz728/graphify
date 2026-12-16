@@ -14,11 +14,17 @@ namespace collar_auth
 constexpr size_t KEY_LEN = 32, TAG_LEN = 8, TRAILER_LEN = 4 + TAG_LEN;
 static_assert(TRAILER_LEN == 12, "keep collar_proto::AUTH_TRAILER_LEN in step");
 
-// 64 hex chars -> 32 bytes. Returns false on a bad string.
-inline bool parseKey(const char *hex, uint8_t key[KEY_LEN])
+constexpr bool isHex(const char *s)
+{
+    return !*s || (((*s >= '0' && *s <= '9') || (*s >= 'a' && *s <= 'f') || (*s >= 'A' && *s <= 'F')) && isHex(s + 1));
+}
+
+// 64 hex chars -> 32 bytes. Returns false on a bad string and leaves key untouched.
+inline bool parseKey(const char *hex, uint8_t out[KEY_LEN])
 {
     if (strlen(hex) != KEY_LEN * 2)
         return false;
+    uint8_t key[KEY_LEN];
     for (size_t i = 0; i < KEY_LEN * 2; i++) {
         char c = hex[i];
         int v = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
@@ -26,6 +32,7 @@ inline bool parseKey(const char *hex, uint8_t key[KEY_LEN])
             return false;
         key[i / 2] = (uint8_t)(i % 2 ? key[i / 2] | v : v << 4);
     }
+    memcpy(out, key, KEY_LEN);
     return true;
 }
 

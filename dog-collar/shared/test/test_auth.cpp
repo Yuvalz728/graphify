@@ -21,6 +21,11 @@ int main()
     assert(parseKey("000102030405060708090a0b0c0d0e0f101112131415161718191A1B1C1D1E1F", key));
     assert(key[0] == 0 && key[31] == 0x1f);
     assert(!parseKey("00", other));
+    uint8_t keep[KEY_LEN];
+    memcpy(keep, key, KEY_LEN);
+    assert(!parseKey("ff0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1eZZ", key));
+    assert(memcmp(keep, key, KEY_LEN) == 0); // a failed parse leaves the key untouched
+    static_assert(isHex("0aF9") && !isHex("0g"), "isHex");
     assert(!parseKey("zz0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", other));
     memcpy(other, key, KEY_LEN);
     other[5] ^= 1;

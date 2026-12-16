@@ -11,8 +11,11 @@ inline bool loadU32(const char *path, uint32_t &v)
     File f = FSCom.open(path, FILE_O_READ);
     if (!f)
         return false;
-    bool ok = f.read((uint8_t *)&v, 4) == 4;
+    uint32_t t;
+    bool ok = f.read((uint8_t *)&t, 4) == 4;
     f.close();
+    if (ok)
+        v = t;
     return ok;
 }
 

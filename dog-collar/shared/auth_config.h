@@ -3,10 +3,11 @@
 //   DOG_BASE_NODE    the base's Meshtastic node number, e.g. 0xa1b2c3d4 (collar accepts only this sender)
 //   DOG_COLLAR_NODE  the collar's node number (base accepts alerts only from this sender)
 #pragma once
+#include "collar_auth.h"
 #ifndef DOG_AUTH_KEY
 #error "DOG_AUTH_KEY is not set: export DOG_AUTH_KEY=$(openssl rand -hex 32) before building (same value for both boards)"
 #endif
-static_assert(sizeof(DOG_AUTH_KEY) == 65, "DOG_AUTH_KEY must be exactly 64 hex characters");
+static_assert(sizeof(DOG_AUTH_KEY) == 65 && collar_auth::isHex(DOG_AUTH_KEY), "DOG_AUTH_KEY must be exactly 64 hex characters");
 #if !defined(DOG_BASE_NODE) || !defined(DOG_COLLAR_NODE)
 #error "Set DOG_BASE_NODE and DOG_COLLAR_NODE (node numbers from `meshtastic --info`, myNodeNum)"
 #endif
