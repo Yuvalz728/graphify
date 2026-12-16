@@ -66,7 +66,7 @@ Outputs BaseLogic::tick(const Inputs &in, uint32_t now)
 
     Outputs o;
     o.siren = sirenArmed && now - sirenStart < cfg.sirenMaxMs;
-    if (chirpArmed && now - chirpStart < cfg.chirpMs)
+    if (chirpArmed && (m & F_COLLAR_SILENT) && now - chirpStart < cfg.chirpMs)
         o.siren = true;
     else
         chirpArmed = false;

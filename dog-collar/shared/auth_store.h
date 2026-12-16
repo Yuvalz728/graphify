@@ -22,7 +22,7 @@ inline bool loadU32(const char *path, uint32_t &v)
 inline bool saveU32(const char *path, uint32_t v)
 {
     SafeFile f(path, true);
-    f.write((const uint8_t *)&v, 4);
-    return f.close();
+    bool ok = f.write((const uint8_t *)&v, 4) == 4;
+    return f.close() && ok;
 }
 } // namespace collar_auth

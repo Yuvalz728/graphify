@@ -44,7 +44,7 @@ meshtastic --port "$PORT" --ch-index 0 --ch-set uplink_enabled false --ch-set do
 
 # Read back and refuse to finish if anything is still open.
 want=('network.wifi_enabled=: False' 'mqtt.enabled=: False' 'security.admin_channel_enabled=: False')
-if [ "$ROLE" = collar ]; then want+=('bluetooth.enabled=: False'); else want+=('bluetooth.mode=(RANDOM_PIN|: 0)$'); fi
+if [ "$ROLE" = collar ]; then want+=('bluetooth.enabled=: False'); else want+=('bluetooth.enabled=: True' 'bluetooth.mode=(RANDOM_PIN|: 0)$'); fi
 for kv in "${want[@]}"; do
   got=$(meshtastic --port "$PORT" --get "${kv%%=*}" | tail -1) || got="(read failed)"
   echo "$got" | grep -qiE "${kv#*=}" || { echo "NOT LOCKED: ${kv%%=*} -> $got" >&2; exit 1; }

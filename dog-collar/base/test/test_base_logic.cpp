@@ -266,6 +266,14 @@ static void test_collar_silent_chirps_once()
     CHECK(!o.siren && !o.nvr);             // ...not the siren alarm, no NVR
     b.onCollarHeard(t);
     run(b, in, t, t + 100);
+    o = run(b, in, t, t + 30 * 60000);     // silent again: chirp...
+    CHECK(o.siren);
+    b.onCollarHeard(t);
+    o = b.tick(in, t + 50);                // ...stops as soon as the collar is back
+    CHECK(!o.siren);
+    t += 50;
+    b.onCollarHeard(t);
+    run(b, in, t, t + 100);
     CHECK(!(b.faults() & F_COLLAR_SILENT));
 }
 
