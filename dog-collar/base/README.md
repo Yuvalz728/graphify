@@ -56,9 +56,10 @@ so 60 beacons an hour use about 43% of the 36 s budget.
 git clone https://github.com/meshtastic/firmware.git && cd firmware
 git submodule update --init
 <this repo>/dog-collar/base/meshtastic/apply.sh .
+# DOG_AUTH_KEY, DOG_BASE_NODE, DOG_COLLAR_NODE must be exported first: see ../SECURITY.md
 pio run -e dog-base -t upload
-openssl rand -base64 32   # once; keep it in your password manager, the collar needs the same key
-<this repo>/dog-collar/base/config/radio-setup.sh /dev/ttyUSB0   # paste the key when asked
+openssl rand -base64 32   # channel PSK, once; keep it in your password manager, the collar needs the same key
+<this repo>/dog-collar/base/config/radio-setup.sh /dev/ttyUSB0 base   # paste the PSK when asked; also locks remote access
 ```
 
 ## Tests
@@ -74,5 +75,5 @@ make -C dog-collar/base/test   # host unit tests of the decision logic
 | `core/base_logic.*` | All decisions: debounce, faults, siren/NVR timing, what to send next. No hardware |
 | `meshtastic/BaseControllerModule.*` | Reads pins and INA219, drives relays, sends/receives on PRIVATE_APP |
 | `meshtastic/apply.sh` | Copies the module into a Meshtastic tree and adds the `dog-base` env |
-| `config/radio-setup.sh` | Region, frequency, power, SF, private PSK |
+| `config/radio-setup.sh` | Region, frequency, power, SF, private PSK, remote-access lock (base or collar) |
 | `../shared/collar_proto.h` | Wire format shared with the collar |

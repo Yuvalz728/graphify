@@ -1,12 +1,14 @@
 // Dog collar <-> base wire protocol. Shared by dog-collar/base and dog-collar/collar.
 // Carried in Meshtastic packets on port PRIVATE_APP (256), private PSK channel.
-// Layout: byte0 = MsgType, byte1 = seq (wraps), then payload, little-endian, packed.
+// Layout: byte0 = MsgType, byte1 = seq (wraps), then payload, little-endian, packed,
+// then the collar_auth trailer (u32 counter + 8-byte HMAC tag) on every frame.
 #pragma once
 #include <stdint.h>
 
 namespace collar_proto {
 
 constexpr uint16_t PORTNUM = 256; // meshtastic_PortNum_PRIVATE_APP
+constexpr uint8_t AUTH_TRAILER_LEN = 12; // collar_auth::TRAILER_LEN
 
 enum MsgType : uint8_t {
     BEACON = 0x01,      // base -> collar, every 60 s. Optional payload: u8 gate_open_mask (bit n = gate n open).
@@ -17,6 +19,7 @@ enum MsgType : uint8_t {
     GATE_CLOSED = 0x13, // base -> collar when all gates are closed again. No payload.
     POSITION = 0x20,    // collar -> all. Payload: Position
     ALERT = 0x21,       // collar -> all. Payload: Alert
+    HEARTBEAT = 0x22,   // collar -> base every 10 min without other traffic. Payload: u8 batt_pct
     BASE_STATUS = 0x30, // base -> all. Payload: BaseStatus. The collar ignores it.
 };
 

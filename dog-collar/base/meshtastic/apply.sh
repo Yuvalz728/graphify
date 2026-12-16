@@ -13,7 +13,7 @@ test -f "$MFW/src/modules/Modules.cpp" || { echo "not a Meshtastic firmware tree
 dst="$MFW/src/dog-collar"
 rm -rf "$dst/base" "$dst/shared" # drop files removed or renamed since the last run
 mkdir -p "$dst/shared" "$dst/base/core" "$dst/base/meshtastic"
-cp "$DC/shared/collar_proto.h" "$dst/shared/"
+cp "$DC"/shared/*.h "$dst/shared/"
 cp "$DC/base/core/base_logic."* "$DC/base/core/frame.h" "$dst/base/core/"
 cp "$HERE/BaseControllerModule."* "$HERE/base_pins.h" "$dst/base/meshtastic/"
 
@@ -39,6 +39,8 @@ grep -q "return DOG_DUTY_CYCLE_PERCENT" "$radio" || { echo "RadioInterface.cpp p
 
 # 3. Build environment.
 ini="$MFW/variants/esp32s3/heltec_v3/platformio.ini"
+# The env block is always the last thing in this file: drop it and write it fresh, so flag changes reach old checkouts.
+sed -i.bak '/^\[env:dog-base\]/,$d' "$ini" && rm -f "$ini.bak"
 if ! grep -q "env:dog-base" "$ini"; then
     cat >>"$ini" <<'EOF'
 
@@ -48,6 +50,9 @@ build_flags =
   ${env:heltec-v3.build_flags}
   -D DOG_BASE_CONTROLLER
   -D DOG_DUTY_CYCLE_PERCENT=1.0f
+  '-DDOG_AUTH_KEY="${sysenv.DOG_AUTH_KEY}"'
+  -D DOG_BASE_NODE=${sysenv.DOG_BASE_NODE}
+  -D DOG_COLLAR_NODE=${sysenv.DOG_COLLAR_NODE}
 EOF
 fi
 rm -f "$mods.bak" "$radio.bak"

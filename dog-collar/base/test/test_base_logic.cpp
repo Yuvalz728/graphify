@@ -250,9 +250,37 @@ static void test_collar_command_follows_beacons()
     CHECK(b.nextMessage(t + 50, true, true, m) && m.type == cp::GPS_OFF);
 }
 
+static void test_collar_silent_chirps_once()
+{
+    BaseLogic b;
+    Inputs in = healthy();
+    uint32_t t = 0;
+    run(b, in, t, 29 * 60000);
+    b.onCollarHeard(t);
+    Outputs o = run(b, in, t, 58 * 60000);
+    CHECK(!(b.faults() & F_COLLAR_SILENT) && !o.siren);
+    o = run(b, in, t, 59 * 60000 + 100); // 30 min after the last frame
+    CHECK(b.faults() & F_COLLAR_SILENT);
+    CHECK(o.siren);                        // short chirp...
+    o = run(b, in, t, 59 * 60000 + 2000);
+    CHECK(!o.siren && !o.nvr);             // ...not the siren alarm, no NVR
+    b.onCollarHeard(t);
+    run(b, in, t, t + 100);
+    o = run(b, in, t, t + 30 * 60000);     // silent again: chirp...
+    CHECK(o.siren);
+    b.onCollarHeard(t);
+    o = b.tick(in, t + 50);                // ...stops as soon as the collar is back
+    CHECK(!o.siren);
+    t += 50;
+    b.onCollarHeard(t);
+    run(b, in, t, t + 100);
+    CHECK(!(b.faults() & F_COLLAR_SILENT));
+}
+
 int main()
 {
     test_collar_command_follows_beacons();
+    test_collar_silent_chirps_once();
     test_boot_sends_status_and_beacon();
     test_gate_open_sends_wake_then_closed();
     test_gate_wake_waits_for_airtime();
