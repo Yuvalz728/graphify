@@ -64,13 +64,16 @@ inline int verify(const uint8_t key[KEY_LEN], uint32_t from, const uint8_t *fram
     if (len < 2 + TRAILER_LEN)
         return -1;
     size_t n = len - TRAILER_LEN;
-    counter = frame[n] | frame[n + 1] << 8 | frame[n + 2] << 16 | (uint32_t)frame[n + 3] << 24;
+    uint32_t c = frame[n] | frame[n + 1] << 8 | frame[n + 2] << 16 | (uint32_t)frame[n + 3] << 24;
     uint8_t want[TAG_LEN];
-    tag(key, from, frame, n, counter, want);
+    tag(key, from, frame, n, c, want);
     uint8_t diff = 0; // constant time
     for (size_t i = 0; i < TAG_LEN; i++)
         diff |= want[i] ^ frame[n + 4 + i];
-    return diff ? -1 : (int)n;
+    if (diff)
+        return -1;
+    counter = c; // only a verified counter reaches the caller
+    return (int)n;
 }
 
 // Sender counter that never repeats across reboots, with few flash writes:

@@ -35,7 +35,8 @@ int main()
     assert(n == 4 + TRAILER_LEN);
     uint32_t c = 0;
     assert(verify(key, 0xA1B2C3D4, f, n, c) == 4 && c == 42);
-    assert(verify(other, 0xA1B2C3D4, f, n, c) == -1); // wrong key
+    c = 7;
+    assert(verify(other, 0xA1B2C3D4, f, n, c) == -1 && c == 7); // wrong key; counter untouched
     assert(verify(key, 0xA1B2C3D5, f, n, c) == -1);   // claimed from another node
     for (size_t i = 0; i < n; i++) {                   // any flipped bit is caught
         f[i] ^= 0x80;
