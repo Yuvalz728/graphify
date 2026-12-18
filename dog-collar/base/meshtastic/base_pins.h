@@ -5,8 +5,6 @@
 #pragma once
 
 // Inputs (all with internal pull-up)
-#define DOG_GATE_PINS {4, 5, 6} // NC reed to GND: closed = LOW, open or cut wire = HIGH
-#define DOG_GATE_COUNT 3        // GUESS: 3 gates
 #define DOG_FENCE_POWER_PIN 7   // optocoupler on the Dogtrace DC adapter: powered = LOW
 #define DOG_WIRE_BREAK_PIN 2    // optocoupler on the Dogtrace alarm LED/buzzer: alarm = LOW
 

@@ -69,7 +69,7 @@ ProcessMessage CollarModule::handleReceived(const meshtastic_MeshPacket &mp)
         // Only a beacon heard directly over LoRa proves we are near the base.
         if (!mp.has_rx_rssi || mp.via_mqtt || mp.hop_start != mp.hop_limit)
             return ProcessMessage::STOP;
-        fsm.onBeacon(now, mp.rx_rssi, n >= 1 ? b[0] : -1);
+        fsm.onBeacon(now, mp.rx_rssi);
         rxWin.onBeacon(now);
         break;
     case GPS_ON: {
@@ -81,12 +81,6 @@ ProcessMessage CollarModule::handleReceived(const meshtastic_MeshPacket &mp)
     }
     case GPS_OFF:
         fsm.onGpsOff();
-        break;
-    case GPS_WAKE:
-        fsm.onGpsWake(now);
-        break;
-    case GATE_CLOSED:
-        fsm.onGateClosed(now);
         break;
     default:
         return ProcessMessage::CONTINUE; // POSITION/ALERT from others, BASE_STATUS: not ours
@@ -115,8 +109,8 @@ int32_t CollarModule::runOnce()
     if (powerStatus && powerStatus->getHasBattery())
         fsm.onBattery(powerStatus->getBatteryChargePercent());
 
-    if (fsm.state() != CollarState::TRACKING)
-        lastFixTime = localPosition.time; // a fix from an earlier tracking session is stale: only count new ones
+    if (!fsm.out.gpsPower)
+        lastFixTime = localPosition.time; // a fix from an earlier GPS session is stale: only count new ones
     else if (localPosition.time != lastFixTime && localPosition.latitude_i) {
         lastFixTime = localPosition.time;
         GpsFix fix{{localPosition.latitude_i * 1e-7, localPosition.longitude_i * 1e-7},
@@ -150,7 +144,8 @@ void CollarModule::applyOutputs(uint32_t now)
     }
     pendingAlerts |= o.sendAlerts;
     o.sendAlerts = 0;
-    for (uint8_t code = 1; code < 8 && pendingAlerts; code++) { // lowest code first: breaches before warnings
+    static const uint8_t ORDER[] = {ALERT_LEFT, ALERT_OUTSIDE_OUTER, ALERT_INSIDE_HOUSE, ALERT_GPS_FAULT, ALERT_BATTERY_LOW};
+    for (uint8_t code : ORDER) { // breaches before warnings
         if (!(pendingAlerts & 1 << code))
             continue;
         Alert a{};

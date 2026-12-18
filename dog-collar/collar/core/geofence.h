@@ -16,6 +16,7 @@ class GeofenceZone
   public:
     void setPolygon(const LatLon *poly, uint8_t n) { poly_ = poly; n_ = n; known_ = false; }
     bool valid() const { return poly_ && n_ >= 3; }
+    float distanceM(LatLon p) const { return polygonSignedDistanceM(poly_, n_, p); } // needs valid()
     // Feed a good fix; returns current (debounced) inside state.
     bool update(LatLon p, float hyst);
     bool inside() const { return inside_; }

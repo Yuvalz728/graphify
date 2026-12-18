@@ -1,6 +1,6 @@
 # Dog containment base controller (Heltec WiFi LoRa 32 V3)
 
-A custom Meshtastic module that watches gates, the Dogtrace d-fence 101 and the 12 V
+A custom Meshtastic module that watches the Dogtrace d-fence 101 and the 12 V
 supply, and talks to the collar over the private LoRa channel.
 
 > **Hard rule:** this firmware never generates or triggers static correction. Only the
@@ -11,25 +11,20 @@ supply, and talks to the collar over the private LoRa channel.
 
 ```mermaid
 flowchart LR
-  G[Gate reeds x3 NC] --> L{BaseLogic}
-  P[Dogtrace power opto] --> L
+  P[Dogtrace power opto] --> L{BaseLogic}
   W[Wire-break opto] --> L
   I[INA219 12 V bus] --> L
-  C[Collar ALERT 1/2] --> L
-  L -->|gate opens| WAKE[GPS_WAKE]
-  L -->|all gates closed| CLOSED[GATE_CLOSED]
-  L -->|every 60 s| BEACON[BEACON + gate mask]
+  C[Collar ALERT 1/2/5] --> L
+  L -->|every 60 s| BEACON[BEACON]
   L -->|fault change / 15 min| STATUS[BASE_STATUS]
   L -->|wire break, fence power lost, collar breach| SIREN[Siren max 2 min + NVR 1 s pulse]
 ```
 
 | Event | Radio | Siren | NVR pulse |
 |---|---|---|---|
-| Gate opens | GPS_WAKE (priority) | no | no |
-| All gates closed | GATE_CLOSED (priority) | no | no |
 | Wire break (Dogtrace alarm LED/buzzer) | BASE_STATUS | yes | yes |
 | Dogtrace transmitter power lost | BASE_STATUS | yes | yes |
-| Collar ALERT outside / in house zone | (heard) | yes | yes |
+| Collar ALERT outside / in house zone / LEFT (spot check) | (heard) | yes | yes |
 | Collar ALERT GPS fault / battery low | BASE_STATUS | no | no |
 | Mains lost, battery low, INA219 error | BASE_STATUS | no | no |
 
@@ -42,7 +37,6 @@ so 60 beacons an hour use about 43% of the 36 s budget.
 
 | Function | GPIO | Notes |
 |---|---|---|
-| Gate 1..3 reed (NC) | 4, 5, 6 | to GND, internal pull-up. Open or cut wire = alarm |
 | Dogtrace power sense | 7 | opto on the Dogtrace adapter output, LOW = powered |
 | Wire-break sense | 2 | opto/LDR on the Dogtrace alarm LED or buzzer, LOW = alarm |
 | Transmitter relay | 38 | Dogtrace power through the **NC** contact. Never energised in v1 |

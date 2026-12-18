@@ -12,7 +12,7 @@
 
 | ✓ | What | Where |
 |---|---|---|
-| ✓ | Decision logic: gates, Dogtrace health, 12 V, siren/NVR timing, what to send | `core/base_logic.*` |
+| ✓ | Decision logic: Dogtrace health, 12 V, siren/NVR timing, what to send | `core/base_logic.*` |
 | ✓ | 10 host unit tests (ASan + UBSan), all passing | `test/` |
 | ✓ | Meshtastic module: GPIO, INA219, relays, PRIVATE_APP send/receive | `meshtastic/BaseControllerModule.*` |
 | ✓ | Install script into a Meshtastic tree + `dog-base` env | `meshtastic/apply.sh` |
@@ -29,7 +29,6 @@
 
 | Item | Guess | Why |
 |---|---|---|
-| Gates | 3, GPIO 4/5/6, NC reed to GND | free header pins, not strapping/USB/LoRa/OLED |
 | Dogtrace power sense | opto on its adapter, GPIO 7 | d-fence 101 has no data output |
 | Wire break sense | opto/LDR on its alarm LED or buzzer, GPIO 2 | same reason; filter treats a blinking LED as one alarm |
 | Relays | GPIO 38 TX, 39 siren, 40 NVR, active HIGH | relay boards with "low level trigger" need inverting |
@@ -41,7 +40,7 @@
 ## Decisions I made (and why)
 
 - **Transmitter relay is never energised in v1.** Fail-safe wiring (NC contact) keeps the Dogtrace ON; no remote "transmitter off" command until you ask for one. Smallest safe behaviour.
-- **Gate open ≠ siren.** People open gates daily. It sends GPS_WAKE only. Siren + NVR are for wire break, Dogtrace power loss, and collar breach alerts.
+- **No gate sensors** (dropped 2026-12-18): the yard has no fence, so a gate tells us little. The collar's own 3-minute GPS spot check catches a crossing anywhere.
 - **Siren max 2 min per new alarm**, then silent (fault still reported). Avoids an all-night siren.
 - **Airtime:** used Meshtastic's own rolling-hour TX meter instead of writing a second limiter. Forced to 1% node-wide; beacons/heartbeats stop at 0.6% so alerts keep 0.4%.
 - **Watchdog:** Meshtastic already runs the ESP32 task watchdog on the main loop (90 s, panic + reboot). The module never blocks, and a crash leaves the transmitter ON by wiring.
@@ -49,7 +48,7 @@
 
 ## Known limits
 
-- A send dropped by the Router's duty-cycle check is not retried; gate state still repeats in every beacon.
+- A send dropped by the Router's duty-cycle check is not retried.
 - If any other Meshtastic module transmits a lot, it shares the same 1% cap (radio-setup.sh turns off telemetry and slows nodeinfo).
 
 ## Build
