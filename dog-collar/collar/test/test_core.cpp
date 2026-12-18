@@ -135,21 +135,6 @@ static void testGpsOnTimeoutAndOff()
     CHECK(f.state() == CollarState::IDLE);
 }
 
-static void testGateHold()
-{
-    uint32_t now = 0;
-    CollarFsm f = makeFsm(now);
-    f.onGpsWake(now);
-    f.onFix(now, fixAt(50, 20));
-    beacon(f, now, 6);
-    CHECK(f.state() == CollarState::TRACKING); // gate still open
-    f.onGateClosed(now);
-    beacon(f, now, 1); // 1 min in range after close
-    CHECK(f.state() == CollarState::TRACKING);
-    beacon(f, now, 1); // 2 min
-    CHECK(f.state() == CollarState::IDLE);
-}
-
 static void testGpsOffDoesNotCancelLostBase()
 {
     uint32_t now = 0;
@@ -192,30 +177,90 @@ static void testHouseAndLowBattStream()
     CHECK(f.out.sendPosition);
 }
 
-static void testBeaconGateMask()
+// Runs the FSM with beacons every 60 s until a spot check starts; returns its start time.
+static uint32_t untilCheck(CollarFsm &f, uint32_t &now)
+{
+    for (int s = 0; s < 10 * 60 && !f.checking(); s++) {
+        now += 1000;
+        f.tick(now);
+        if (now % collar_cfg::BEACON_PERIOD_MS == 0)
+            f.onBeacon(now, -80);
+    }
+    return now;
+}
+
+static void testSpotCheckInside()
+{
+    using namespace collar_cfg;
+    uint32_t now = 0;
+    CollarFsm f = makeFsm(now);
+    uint32_t t = untilCheck(f, now);
+    CHECK(f.checking() && f.out.gpsPower && f.state() == CollarState::IDLE && t == CHECK_PERIOD_MS);
+    f.onFix(now, {at(50, 20), 4.0f, 5}); // loose fix is fine for a check
+    CHECK(!f.checking() && !f.out.gpsPower && !f.out.sendAlerts);
+    CHECK(untilCheck(f, now) - t == CHECK_PERIOD_MS); // far from the wire: normal period
+    f.onFix(now, fixAt(95, 50));                     // 5 m inside the wire
+    t = now;
+    CHECK(untilCheck(f, now) - t == CHECK_NEAR_PERIOD_MS);
+    f.onFix(now, fixAt(120, 50)); // 20 m out: inside the 30 m margin, no alarm, check soon
+    CHECK(!f.checking() && !f.out.sendAlerts && f.state() == CollarState::IDLE);
+    t = now;
+    CHECK(untilCheck(f, now) - t == CHECK_NEAR_PERIOD_MS);
+    f.onFix(now, {at(200, 50), 6.0f, 8}); // HDOP too poor: ignored
+    CHECK(f.checking() && !f.out.sendAlerts);
+}
+
+static void testSpotCheckLeft()
+{
+    using namespace collar_cfg;
+    uint32_t now = 0;
+    CollarFsm f = makeFsm(now);
+    untilCheck(f, now);
+    f.onFix(now, fixAt(140, 50)); // 40 m out: one fix is not enough
+    CHECK(f.checking() && !f.out.sendAlerts);
+    f.onFix(now + 5000, fixAt(141, 50)); // too soon to count as a second fix
+    CHECK(f.checking() && !f.out.sendAlerts);
+    now += CHECK_CONFIRM_GAP_MS;
+    f.onFix(now, fixAt(145, 50));
+    CHECK(f.state() == CollarState::TRACKING && (f.wakeReasons() & WAKE_LEFT) && f.out.gpsPower);
+    CHECK(f.out.sendAlerts == 1 << collar_proto::ALERT_LEFT && f.out.buzz && f.out.sendPosition);
+    CHECK(f.outsideOuter() && f.hasGoodFix());
+    f.out = CollarOutputs{true};
+    f.onFix(now += 1000, fixAt(150, 50));
+    CHECK(!f.out.sendAlerts); // tracking doesn't raise a second breach for the same exit
+    f.onGpsOff();             // a stale GPS_OFF doesn't stop tracking him
+    f.tick(now += 1000);
+    CHECK(f.state() == CollarState::TRACKING);
+    f.onFix(now, fixAt(50, 20)); // back inside, 5 steady beacons: idle again
+    beacon(f, now, 5);
+    CHECK(f.state() == CollarState::IDLE && !f.out.gpsPower);
+}
+
+static void testSpotCheckOneOutThenNoFix()
 {
     uint32_t now = 0;
     CollarFsm f = makeFsm(now);
-    now += 60000;
-    f.onBeacon(now, -80, 0x02); // gate 2 open, GPS_WAKE packet was lost
-    CHECK(f.state() == CollarState::TRACKING && (f.wakeReasons() & WAKE_GATE));
-    f.onFix(now, fixAt(50, 20));
-    for (int i = 0; i < 6; i++) {
-        now += 60000;
-        f.tick(now);
-        f.onBeacon(now, -80, 0x02);
+    untilCheck(f, now);
+    f.onFix(now, fixAt(140, 50));
+    for (int s = 0; s < 31; s++)
+        f.tick(now += 1000);
+    CHECK(f.state() == CollarState::TRACKING && (f.wakeReasons() & WAKE_LEFT)); // unsure: track to be safe
+}
+
+static void testSpotCheckNoFixFault()
+{
+    uint32_t now = 0;
+    CollarFsm f = makeFsm(now);
+    for (int i = 0; i < 2; i++) {
+        untilCheck(f, now);
+        for (int s = 0; s < 31; s++)
+            f.tick(now += 1000);
+        CHECK(!f.checking() && !f.out.gpsPower && !f.out.sendAlerts);
     }
-    CHECK(f.state() == CollarState::TRACKING);
-    for (int i = 0; i < 2; i++) { // GATE_CLOSED lost, mask says closed
-        now += 60000;
-        f.tick(now);
-        f.onBeacon(now, -80, 0);
-    }
-    CHECK(f.state() == CollarState::TRACKING); // only 1 min in range since close
-    now += 60000;
-    f.tick(now);
-    f.onBeacon(now, -80, 0);
-    CHECK(f.state() == CollarState::IDLE);
+    untilCheck(f, now);
+    for (int s = 0; s < 31; s++)
+        f.tick(now += 1000);
+    CHECK(f.gpsFault() && f.out.sendAlerts == 1 << collar_proto::ALERT_GPS_FAULT && f.state() == CollarState::IDLE);
 }
 
 static void testRxWindow()
@@ -266,13 +311,15 @@ int main()
 {
     testLongGpsOnTimeout();
     testRxWindow();
-    testBeaconGateMask();
+    testSpotCheckInside();
+    testSpotCheckLeft();
+    testSpotCheckOneOutThenNoFix();
+    testSpotCheckNoFixFault();
     testGeofence();
     testAirtime();
     testLostBaseWakeAndReturn();
     testLowRssiWake();
     testGpsOnTimeoutAndOff();
-    testGateHold();
     testGpsOffDoesNotCancelLostBase();
     testBadFixIgnoredAndFault();
     testHouseAndLowBattStream();

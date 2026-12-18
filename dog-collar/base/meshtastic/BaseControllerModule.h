@@ -4,8 +4,8 @@
 #include "../core/base_logic.h"
 #include "../../shared/collar_auth.h"
 
-// Dog containment base controller: gates, Dogtrace health, 12 V power, siren/NVR
-// relays, GPS_WAKE and proximity beacons. Never generates or triggers correction.
+// Dog containment base controller: Dogtrace health, 12 V power, siren/NVR
+// relays and proximity beacons. Never generates or triggers correction.
 class BaseControllerModule : public SinglePortModule, private concurrency::OSThread
 {
   public:
