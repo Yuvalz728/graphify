@@ -4,10 +4,9 @@
 
 using namespace collar_cfg;
 
-void CollarFsm::setZones(const LatLon *outer, uint8_t nOuter, const LatLon *house, uint8_t nHouse)
+void CollarFsm::setZone(const LatLon *outer, uint8_t nOuter)
 {
     outer_.setPolygon(outer, nOuter);
-    house_.setPolygon(house, nHouse);
 }
 
 void CollarFsm::begin(uint32_t now)
@@ -119,8 +118,7 @@ void CollarFsm::onCheckFix(uint32_t now, const GpsFix &fix)
         return;
     // Confirmed: he really left. Alert, beep, and switch to live tracking.
     wake(now, WAKE_LEFT);
-    outer_.update(fix.pos, HYSTERESIS_M); // seed the zones so tracking doesn't raise a second breach alert
-    house_.update(fix.pos, HYSTERESIS_M);
+    outer_.update(fix.pos, ALARM_MARGIN_M, REENTER_M); // seed the zone so tracking doesn't raise a second breach alert
     lastFix_ = fix;
     lastFixMs_ = lastSendMs_ = now;
     haveFix_ = sentFirst_ = true;
@@ -131,6 +129,8 @@ void CollarFsm::onCheckFix(uint32_t now, const GpsFix &fix)
 
 void CollarFsm::onFix(uint32_t now, const GpsFix &fix)
 {
+    if (outer_.valid() && outer_.distanceM(fix.pos) < -MAX_FROM_FARM_M)
+        return; // spoofed: the no-fix timeouts below report it as a GPS fault
     if (checking_) {
         onCheckFix(now, fix);
         return;
@@ -139,10 +139,8 @@ void CollarFsm::onFix(uint32_t now, const GpsFix &fix)
         return;
     if (fix.hdop > MAX_HDOP || fix.sats < MIN_SATS)
         return; // not good enough for a geofence decision
-    bool wasBreached = breached();
-    bool wasOutside = outsideOuter(), wasHouse = insideHouse();
-    outer_.update(fix.pos, HYSTERESIS_M);
-    house_.update(fix.pos, HYSTERESIS_M);
+    bool wasOutside = outsideOuter();
+    outer_.update(fix.pos, ALARM_MARGIN_M, REENTER_M);
     lastFix_ = fix;
     lastFixMs_ = now;
     haveFix_ = true;
@@ -151,11 +149,8 @@ void CollarFsm::onFix(uint32_t now, const GpsFix &fix)
     if (outsideOuter() && !wasOutside) {
         out.sendAlerts |= 1 << collar_proto::ALERT_OUTSIDE_OUTER;
         out.buzz = true;
-    } else if (insideHouse() && !wasHouse) {
-        out.sendAlerts |= 1 << collar_proto::ALERT_INSIDE_HOUSE;
-        out.buzz = true;
     }
-    if (!sentFirst_ || (breached() != wasBreached)) {
+    if (!sentFirst_ || (outsideOuter() != wasOutside)) {
         out.sendPosition = true; // first good fix, or zone change: report now
         sentFirst_ = true;
         lastSendMs_ = now;
@@ -169,7 +164,7 @@ void CollarFsm::maybeSleep(uint32_t now)
         return;
     if (wake_ & WAKE_GPS_ON)
         return;
-    if (!haveFix_ || !outer_.known() || breached())
+    if (!haveFix_ || !outer_.known() || outsideOuter())
         return;
     if (steady_ < STEADY_BEACONS_TO_IDLE)
         return;
@@ -198,7 +193,9 @@ void CollarFsm::tick(uint32_t now)
                 wake(now, WAKE_LEFT);
                 return;
             }
-            if (checkFails_ < 255 && ++checkFails_ == CHECK_FAILS_TO_FAULT) {
+            if (checkFails_ < 255)
+                checkFails_++;
+            if (checkFails_ >= CHECK_FAILS_TO_FAULT && !gpsFault_) {
                 gpsFault_ = true; // a sensor error is a fault, never read as "inside"
                 out.sendAlerts |= 1 << collar_proto::ALERT_GPS_FAULT;
             }

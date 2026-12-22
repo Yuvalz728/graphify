@@ -10,7 +10,7 @@ struct LatLon {
 // Uses a local equirectangular projection around the point: fine for a few-hundred-metre farm.
 float polygonSignedDistanceM(const LatLon *poly, uint8_t n, LatLon p);
 
-// Inside/outside state that only flips once the point is more than `hyst` metres past the edge.
+// Inside/outside state: leaves once more than `exitM` metres outside, returns once more than `enterM` metres inside.
 class GeofenceZone
 {
   public:
@@ -18,7 +18,7 @@ class GeofenceZone
     bool valid() const { return poly_ && n_ >= 3; }
     float distanceM(LatLon p) const { return polygonSignedDistanceM(poly_, n_, p); } // needs valid()
     // Feed a good fix; returns current (debounced) inside state.
-    bool update(LatLon p, float hyst);
+    bool update(LatLon p, float exitM, float enterM);
     bool inside() const { return inside_; }
     bool known() const { return known_; }
 

@@ -17,12 +17,11 @@ static int fails = 0;
         }                                                                                                                \
     } while (0)
 
-// ~100 m x 100 m square farm near 32N, house 20 m square in the middle
+// ~100 m x 100 m square farm near 32N
 static const double LAT0 = 32.0, LON0 = 35.0;
 static const double DLAT = 1.0 / 111320.0, DLON = 1.0 / (111320.0 * cos(LAT0 * M_PI / 180));
 static LatLon at(double eastM, double northM) { return {LAT0 + northM * DLAT, LON0 + eastM * DLON}; }
 static const LatLon OUTER[] = {at(0, 0), at(100, 0), at(100, 100), at(0, 100)};
-static const LatLon HOUSE[] = {at(40, 40), at(60, 40), at(60, 60), at(40, 60)};
 static GpsFix fixAt(double e, double n) { return {at(e, n), 1.0f, 8}; }
 
 static void testGeofence()
@@ -31,11 +30,14 @@ static void testGeofence()
     CHECK(fabs(polygonSignedDistanceM(OUTER, 4, at(110, 50)) + 10) < 0.5);
     GeofenceZone z;
     z.setPolygon(OUTER, 4);
-    CHECK(z.update(at(50, 50), 5));
-    CHECK(z.update(at(103, 50), 5));  // 3 m outside: still inside (hysteresis)
-    CHECK(!z.update(at(106, 50), 5)); // 6 m outside: flips
-    CHECK(!z.update(at(97, 50), 5));  // 3 m inside: still outside
-    CHECK(z.update(at(94, 50), 5));
+    CHECK(z.update(at(50, 50), 30, 5));
+    CHECK(z.update(at(129, 50), 30, 5));  // 29 m outside: not past the alarm line
+    CHECK(!z.update(at(131, 50), 30, 5)); // 31 m outside: left
+    CHECK(!z.update(at(97, 50), 30, 5));  // 3 m inside: still outside
+    CHECK(z.update(at(94, 50), 30, 5));
+    GeofenceZone first;
+    first.setPolygon(OUTER, 4);
+    CHECK(first.update(at(120, 50), 30, 5)); // the first fix uses the alarm line too, not the raw wire
 }
 
 static void testAirtime()
@@ -76,7 +78,7 @@ static void beacon(CollarFsm &f, uint32_t &now, int n, int16_t rssi = -80)
 static CollarFsm makeFsm(uint32_t now)
 {
     CollarFsm f;
-    f.setZones(OUTER, 4, HOUSE, 4);
+    f.setZone(OUTER, 4);
     f.begin(now);
     return f;
 }
@@ -90,7 +92,10 @@ static void testLostBaseWakeAndReturn()
     for (int s = 0; s < 3 * 70; s++) // 3.5 min of silence, ticking each second
         f.tick(now += 1000);
     CHECK(f.state() == CollarState::TRACKING && (f.wakeReasons() & WAKE_LOST_BASE) && f.out.gpsPower);
-    f.onFix(now, fixAt(120, 50)); // 20 m outside
+    f.onFix(now, fixAt(120, 50)); // 20 m outside: short of the alarm line
+    CHECK(!f.out.sendAlerts && !f.out.buzz);
+    f.out.sendPosition = false;
+    f.onFix(now, fixAt(140, 50)); // 40 m outside
     CHECK((f.out.sendAlerts & 1 << collar_proto::ALERT_OUTSIDE_OUTER) && f.out.buzz && f.out.sendPosition);
     f.out = CollarOutputs{true};
     // streaming every 60 s
@@ -160,13 +165,12 @@ static void testBadFixIgnoredAndFault()
     CHECK(f.gpsFault() && (f.out.sendAlerts & 1 << collar_proto::ALERT_GPS_FAULT));
 }
 
-static void testHouseAndLowBattStream()
+static void testLowBattStream()
 {
     uint32_t now = 0;
     CollarFsm f = makeFsm(now);
     f.onGpsOn(now, 0);
     f.onFix(now, fixAt(50, 50));
-    CHECK((f.out.sendAlerts & 1 << collar_proto::ALERT_INSIDE_HOUSE) && f.out.buzz);
     f.out = CollarOutputs{true};
     f.onBattery(25);
     CHECK((f.out.sendAlerts & 1 << collar_proto::ALERT_BATTERY_LOW));
@@ -263,6 +267,23 @@ static void testSpotCheckNoFixFault()
     CHECK(f.gpsFault() && f.out.sendAlerts == 1 << collar_proto::ALERT_GPS_FAULT && f.state() == CollarState::IDLE);
 }
 
+static void testSpoofedFixIsAFault()
+{
+    uint32_t now = 0;
+    CollarFsm f = makeFsm(now);
+    for (int i = 0; i < 3; i++) { // GPS says he is 200 km north for three checks
+        untilCheck(f, now);
+        for (int s = 0; s < 31; s++) {
+            f.onFix(now, fixAt(50, 200000));
+            f.tick(now += 1000);
+        }
+    }
+    CHECK(f.gpsFault() && f.out.sendAlerts == 1 << collar_proto::ALERT_GPS_FAULT && f.state() == CollarState::IDLE);
+    untilCheck(f, now);
+    f.onFix(now, fixAt(50, 20)); // real GPS is back
+    CHECK(!f.gpsFault());
+}
+
 static void testRxWindow()
 {
     using namespace collar_cfg;
@@ -300,7 +321,7 @@ static void testRxWindow()
 static void testLongGpsOnTimeout()
 {
     CollarFsm f;
-    f.setZones(OUTER, 4, HOUSE, 4);
+    f.setZone(OUTER, 4);
     f.begin(0);
     f.onGpsOn(1000, 60000); // ~41 days: capped, must not wrap and expire at once
     f.tick(2000);
@@ -322,7 +343,8 @@ int main()
     testGpsOnTimeoutAndOff();
     testGpsOffDoesNotCancelLostBase();
     testBadFixIgnoredAndFault();
-    testHouseAndLowBattStream();
+    testLowBattStream();
+    testSpoofedFixIsAFault();
     printf(fails ? "%d FAILED\n" : "all tests passed\n", fails);
     return fails ? 1 : 0;
 }

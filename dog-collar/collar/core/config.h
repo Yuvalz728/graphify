@@ -21,7 +21,7 @@ constexpr uint32_t RX_TAIL_MS = 3000; // GUESS: covers the beacon itself plus th
 constexpr uint32_t CHECK_PERIOD_MS = 3UL * 60 * 1000;
 constexpr uint32_t CHECK_NEAR_PERIOD_MS = 60000;   // next check sooner when the last fix was near the wire
 constexpr float CHECK_NEAR_EDGE_M = 20.0f;         // "near" = within this of the wire, either side
-constexpr float ALARM_MARGIN_M = 30.0f;            // alarm line = outer polygon + this (GPS error is ~8-12 m)
+constexpr float ALARM_MARGIN_M = 30.0f;            // alarm line = outer polygon + this, in every mode (GPS error is ~8-12 m)
 constexpr uint32_t CHECK_FIX_TIMEOUT_MS = 30000;   // GUESS: L76K warm start is a few s, cold ~30 s
 constexpr uint32_t CHECK_CONFIRM_GAP_MS = 10000;   // the 2nd fix must be this much later than the 1st
 constexpr float CHECK_MAX_HDOP = 5.0f;             // looser than tracking: the 30 m margin absorbs the error
@@ -31,6 +31,7 @@ constexpr uint8_t CHECK_FAILS_TO_FAULT = 3;        // checks in a row with no fi
 constexpr uint16_t GPS_ON_MAX_MIN = 7 * 24 * 60; // longest GPS_ON timeout: one week
 
 // GPS fix quality
+constexpr float MAX_FROM_FARM_M = 10000.0f; // farther than LoRa could ever report from: a spoofed fix, treated as no fix
 constexpr float MAX_HDOP = 2.5f;
 constexpr uint8_t MIN_SATS = 5;
 constexpr uint32_t GPS_NO_FIX_FAULT_MS = 5UL * 60 * 1000; // GUESS: L76K cold start is ~30 s; 5 min = fault
@@ -41,7 +42,7 @@ constexpr uint32_t STREAM_PERIOD_LOWBATT_MS = 15UL * 60 * 1000;
 constexpr uint8_t LOW_BATT_PCT = 30;
 
 // Geofence
-constexpr float HYSTERESIS_M = 5.0f;
+constexpr float REENTER_M = 5.0f; // after leaving, this far inside the wire counts as back
 
 // Israel LoRa duty cycle: 1% of a rolling hour = 36 s per node
 constexpr uint32_t AIRTIME_BUDGET_MS_PER_HOUR = 36000;

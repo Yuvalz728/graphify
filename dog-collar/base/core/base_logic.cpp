@@ -4,6 +4,13 @@
 namespace base
 {
 
+void BaseLogic::chirp(uint32_t now, uint32_t ms)
+{
+    chirpStart = now;
+    chirpLen = ms;
+    chirpArmed = true;
+}
+
 Outputs BaseLogic::tick(const Inputs &in, uint32_t now)
 {
     uint16_t m = faultMask;
@@ -35,26 +42,40 @@ Outputs BaseLogic::tick(const Inputs &in, uint32_t now)
     bool silent = now - lastCollarHeard >= cfg.collarSilentMs;
     m = silent ? (m | F_COLLAR_SILENT) : (m & ~F_COLLAR_SILENT);
 
+    bool blindLong = blind && now - blindSince >= cfg.collarBlindMs;
+    if (blindLong && !(m & F_COLLAR_BLIND))
+        chirp(now, cfg.chirpMs);
+    m = blindLong ? (m | F_COLLAR_BLIND) : (m & ~F_COLLAR_BLIND);
+
+    // Walk button: press to pause the collar alarms, press again or wait walkMs to re-arm.
+    walkButtonSeenUp |= !in.walkButtonRaw; // a wire shorted since boot must not pause the alarms
+    bool wasDown = walkButton.state;
+    bool pressed = walkButton.update(in.walkButtonRaw, now) && !wasDown && walkButtonSeenUp;
+    if (walk ? pressed || now - walkStart >= cfg.walkMs : pressed) {
+        walk = !walk;
+        walkStart = now;
+        chirp(now, walk ? cfg.chirpShortMs : cfg.chirpMs);
+    }
+    m = walk ? (m | F_WALK) : (m & ~F_WALK);
+
     uint16_t old = faultMask;
     if (m != old || !started)
         pendStatus = true;
     started = true;
 
-    if (m & SIREN_MASK & ~old) { // a new siren-class alarm
+    uint16_t oldAlarms = alarms;
+    alarms = m & SIREN_MASK & (walk ? ~WALK_MASK : 0xFFFF);
+    if (alarms & ~oldAlarms) { // a new alarm, or one still active when the walk pause ends
         sirenStart = nvrStart = now;
         sirenArmed = nvrArmed = true;
     }
-    if (!(m & SIREN_MASK))
+    if (!alarms)
         sirenArmed = false;
-    if (m & F_COLLAR_SILENT & ~old) {
-        chirpStart = now;
-        chirpArmed = true;
-    }
     faultMask = m;
 
     Outputs o;
     o.siren = sirenArmed && now - sirenStart < cfg.sirenMaxMs;
-    if (chirpArmed && (m & F_COLLAR_SILENT) && now - chirpStart < cfg.chirpMs)
+    if (chirpArmed && now - chirpStart < chirpLen)
         o.siren = true;
     else
         chirpArmed = false;
@@ -67,14 +88,27 @@ Outputs BaseLogic::tick(const Inputs &in, uint32_t now)
 
 void BaseLogic::onCollarAlert(uint8_t code, uint32_t now)
 {
-    if (code == collar_proto::ALERT_OUTSIDE_OUTER || code == collar_proto::ALERT_INSIDE_HOUSE ||
-        code == collar_proto::ALERT_LEFT) {
+    if (code == collar_proto::ALERT_OUTSIDE_OUTER || code == collar_proto::ALERT_LEFT) {
         collarBreachSeen = true;
         lastCollarBreach = now;
     } else {
         collarWarnSeen = true;
         lastCollarWarn = now;
+        if (code == collar_proto::ALERT_BATTERY_LOW)
+            chirp(now, cfg.chirpMs); // charge it now: a flat collar goes silent and sets off the siren
     }
+}
+
+void BaseLogic::onCollarFlags(uint8_t flags, uint32_t now)
+{
+    if (flags & collar_proto::POS_OUTSIDE_OUTER)
+        onCollarAlert(collar_proto::ALERT_OUTSIDE_OUTER, now);
+    else
+        collarBreachSeen = false; // back inside: don't let the latch sound the siren when a walk pause ends
+    bool fault = flags & collar_proto::POS_GPS_FAULT;
+    if (fault && !blind)
+        blindSince = now;
+    blind = fault;
 }
 
 void BaseLogic::onCollarCommand(uint8_t type, uint16_t arg)

@@ -19,7 +19,8 @@ using namespace collar_proto;
 CollarModule *collarModule;
 
 static constexpr uint32_t TICK_MS = 1000;
-static constexpr uint32_t HEARTBEAT_MS = 10UL * 60 * 1000; // base flags the collar silent after 30 min
+static constexpr uint32_t HEARTBEAT_MS = 65000; // just over the 60 s POSITION period, which then replaces it. ~16 s of airtime an hour
+                                                // The base sounds the siren after 5.5 min of silence (collarSilentMs)
 static const char *TX_CTR_PATH = "/prefs/dog_tx.bin";
 static const char *RX_CTR_PATH = "/prefs/dog_rx_base.bin";
 static constexpr uint32_t BUZZ_STEP_MS = 200;
@@ -40,8 +41,7 @@ CollarModule::CollarModule()
     if (COLLAR_VIBE_PIN >= 0)
         pinMode(COLLAR_VIBE_PIN, OUTPUT);
     setAlarmPins(false);
-    fsm.setZones(OUTER_POLYGON, sizeof(OUTER_POLYGON) / sizeof(LatLon), HOUSE_POLYGON,
-                 sizeof(HOUSE_POLYGON) / sizeof(LatLon));
+    fsm.setZone(OUTER_POLYGON, sizeof(OUTER_POLYGON) / sizeof(LatLon));
     fsm.begin(millis());
     if (gps)
         gps->disable(); // GPS power-gated off by default (VEXT on the T114)
@@ -121,8 +121,8 @@ int32_t CollarModule::runOnce()
     fsm.tick(now);
     applyOutputs(now);
     if (now - lastTxMs >= HEARTBEAT_MS) {
-        uint8_t batt = fsm.battery();
-        send(HEARTBEAT, &batt, 1, false); // tells the base we're alive (jamming / flat battery detection)
+        Heartbeat h{fsm.battery(), flags()};
+        send(HEARTBEAT, &h, sizeof(h), false); // tells the base we're alive: silence is what sets off its siren
     }
     updateRadioSleep(now);
     return buzzStep ? BUZZ_STEP_MS : TICK_MS;
@@ -144,7 +144,7 @@ void CollarModule::applyOutputs(uint32_t now)
     }
     pendingAlerts |= o.sendAlerts;
     o.sendAlerts = 0;
-    static const uint8_t ORDER[] = {ALERT_LEFT, ALERT_OUTSIDE_OUTER, ALERT_INSIDE_HOUSE, ALERT_GPS_FAULT, ALERT_BATTERY_LOW};
+    static const uint8_t ORDER[] = {ALERT_LEFT, ALERT_OUTSIDE_OUTER, ALERT_GPS_FAULT, ALERT_BATTERY_LOW};
     for (uint8_t code : ORDER) { // breaches before warnings
         if (!(pendingAlerts & 1 << code))
             continue;
@@ -177,8 +177,12 @@ void CollarModule::fillPosition(void *out)
         p.sats = f.sats;
     }
     p.batt_pct = fsm.battery();
-    p.flags = (fsm.outsideOuter() ? POS_OUTSIDE_OUTER : 0) | (fsm.insideHouse() ? POS_INSIDE_HOUSE : 0) |
-              (fsm.gpsFault() ? POS_GPS_FAULT : 0);
+    p.flags = flags();
+}
+
+uint8_t CollarModule::flags() const
+{
+    return (fsm.outsideOuter() ? POS_OUTSIDE_OUTER : 0) | (fsm.gpsFault() ? POS_GPS_FAULT : 0);
 }
 
 void CollarModule::send(uint8_t type, const void *payload, uint8_t len, bool urgent)
