@@ -1,7 +1,7 @@
 # Collar node firmware (Heltec Mesh Node T114)
 
 > **Questions for you (nothing blocked tonight):**
-> 1. **Battery:** Meshtastic keeps the receiver on all the time (~5 mA), about a week per charge. Build with `-DDOG_RX_DUTY` and the radio sleeps between base beacons (on ~10% of the time while idle, always on while tracking). Measure it with [../BENCH_TEST.md](../BENCH_TEST.md) step 4.
+> 1. **Battery:** Meshtastic keeps the receiver on all the time (~5 mA), about a week per charge. The build uses `-DDOG_RX_DUTY`, so the radio sleeps between base beacons (on ~10% of the time while idle, always on while tracking). Measure it with [../BENCH_TEST.md](../BENCH_TEST.md) step 4.
 > 2. **Repo:** this lives in `graphify` under `dog-collar/` only because I can't create a repo unless you ask. Say "create dog-collar-firmware" and it moves.
 > 3. **Buzzer and vibration pins:** the T114 has neither, so both are disabled (`-1`) until you wire them.
 
@@ -21,7 +21,7 @@ stateDiagram-v2
     IDLE --> TRACKING: GPS_ON [timeout min]
     IDLE --> TRACKING: 3 missed beacons, or 3 beacons < -110 dBm
     TRACKING --> TRACKING: good fix → geofence → ALERT + beep/vibe on breach; POSITION every 60 s (15 min if battery < 30%)
-    TRACKING --> IDLE: no GPS_ON lock AND inside outer, not in house AND 5 steady beacons
+    TRACKING --> IDLE: no GPS_ON lock AND back inside the wire AND 5 steady beacons
 ```
 
 ## Files
@@ -29,9 +29,9 @@ stateDiagram-v2
 | Path | What |
 |---|---|
 | `../shared/collar_proto.h` | Wire format shared with the base (port 256) |
-| `core/` | Plain C++ logic: `geofence` (5 m hysteresis), `airtime` (rolling 1 h, 1%), `collar_fsm`, `config.h` |
+| `core/` | Plain C++ logic: `geofence` (leaves at 30 m out, back at 5 m in), `airtime` (rolling 1 h, 1%), `collar_fsm`, `config.h` |
 | `module/CollarModule.*` | Meshtastic glue: packets, GPS power, battery, buzzer, airtime |
-| `module/zones.h` | Fence and house polygons in flash. **Placeholder coordinates** |
+| `module/zones.h` | Fence polygon in flash. **Placeholder coordinates** |
 | `test/` | `make` runs 11 logic tests and compile-checks the module against stubs |
 | `integrate_meshtastic.sh` | Wires the module into a meshtastic/firmware checkout and adds env `dog-collar-t114` |
 
@@ -64,7 +64,10 @@ meshtastic --set lora.region SG_923 --set lora.use_preset false --set lora.bandw
 | `GPS_OFF` only releases the manual lock | A left or lost-base wake must not be cancelled by a stale command |
 | Spot check uses a looser fix (HDOP ≤ 5, ≥ 4 sats) | The 30 m margin is bigger than that error; a strict fix would waste battery waiting |
 | One fix outside, then no second fix → track anyway | Unsure is treated as "maybe left", never as "inside" |
-| Return to idle also requires "not in the house zone" | Safer than the spec's "inside outer" alone |
+| Alarm line is fence + 30 m while tracking too | A 5 m line gave false sirens from normal GPS wander |
+| Message at least every 65 s | The base treats silence as an alarm. ~16 s of airtime an hour while idle |
+| A fix more than 10 km from the farm counts as no fix | GPS spoofing (e.g. "you are in Beirut") must read as a GPS fault, not an escape. A spoof closer than 10 km still alarms |
+| No house zone | It was only checked while tracking, and it is about as small as the GPS error. Dogtrace's inner loop covers the house |
 | No fix within 5 min → `ALERT_GPS_FAULT`, keep trying | Sensor errors are faults (your rule) |
 | Two airtime limits: app-level 36 s/h, and Meshtastic capped node-wide at 1% (`DOG_DUTY_CYCLE_PERCENT`) | The app limit keeps alerts ahead of positions. The node-wide cap covers everything else Meshtastic sends |
 | Watchdog: Meshtastic's nRF52 hardware WDT (90 s) | Already in `main-nrf52.cpp`, so no second watchdog |

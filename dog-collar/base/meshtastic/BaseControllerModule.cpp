@@ -30,6 +30,7 @@ BaseControllerModule::BaseControllerModule()
         digitalWrite(pin, LOW);
         pinMode(pin, OUTPUT);
     }
+    digitalWrite(DOG_NVR_RELAY_PIN, HIGH); // energised = no alarm
     keyOk = collar_auth::parseKey(DOG_AUTH_KEY, authKey);
     loopbackOk = true; // see GPS_ON / GPS_OFF the phone sends through this node, to relay them to the collar
 }
@@ -59,6 +60,7 @@ int32_t BaseControllerModule::runOnce()
         firstTime = false;
         pinMode(DOG_FENCE_POWER_PIN, INPUT_PULLUP);
         pinMode(DOG_WIRE_BREAK_PIN, INPUT_PULLUP);
+        pinMode(DOG_WALK_BUTTON_PIN, INPUT_PULLUP);
         uint32_t v = 0;
         tx.begin(collar_auth::loadU32(TX_CTR_PATH, v) ? v : 0);
         bool have = collar_auth::loadU32(RX_CTR_PATH, v);
@@ -78,6 +80,7 @@ int32_t BaseControllerModule::runOnce()
     base::Inputs in;
     in.fencePowerLostRaw = digitalRead(DOG_FENCE_POWER_PIN) == HIGH; // opto off = no power
     in.wireBreakRaw = digitalRead(DOG_WIRE_BREAK_PIN) == LOW;
+    in.walkButtonRaw = digitalRead(DOG_WALK_BUTTON_PIN) == LOW;
     in.inaOk = inaOk;
     in.battMv = inaMv;
 
@@ -88,7 +91,7 @@ int32_t BaseControllerModule::runOnce()
 
     digitalWrite(DOG_TX_RELAY_PIN, out.txRelayCoil ? HIGH : LOW);
     digitalWrite(DOG_SIREN_RELAY_PIN, out.siren ? HIGH : LOW);
-    digitalWrite(DOG_NVR_RELAY_PIN, out.nvr ? HIGH : LOW);
+    digitalWrite(DOG_NVR_RELAY_PIN, out.nvr ? LOW : HIGH);
 
     // Router::send already refuses anything past the duty cycle (node-wide, rolling hour).
     float duty = getEffectiveDutyCycle();
@@ -170,6 +173,11 @@ ProcessMessage BaseControllerModule::handleReceived(const meshtastic_MeshPacket 
             LOG_WARN("DogBase: collar ALERT code %u", code);
             logic.onCollarAlert(code, now);
         }
+        const uint8_t *body = pl.bytes + base::HEADER_LEN;
+        if (type == cp::POSITION && n >= (int)(base::HEADER_LEN + sizeof(cp::Position)))
+            logic.onCollarFlags(((const cp::Position *)body)->flags, now); // packed: any alignment is fine
+        else if (type == cp::HEARTBEAT && n >= (int)(base::HEADER_LEN + sizeof(cp::Heartbeat)))
+            logic.onCollarFlags(((const cp::Heartbeat *)body)->flags, now);
         return ProcessMessage::CONTINUE; // let the phone app see it too
     }
 

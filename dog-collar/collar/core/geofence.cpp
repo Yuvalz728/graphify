@@ -27,17 +27,17 @@ float polygonSignedDistanceM(const LatLon *poly, uint8_t n, LatLon p)
     return inside ? d : -d;
 }
 
-bool GeofenceZone::update(LatLon p, float hyst)
+bool GeofenceZone::update(LatLon p, float exitM, float enterM)
 {
     if (!valid())
         return inside_;
     float d = polygonSignedDistanceM(poly_, n_, p);
     if (!known_) {
-        inside_ = d > 0; // first fix: take the raw side
+        inside_ = d >= -exitM;
         known_ = true;
-    } else if (inside_ && d < -hyst) {
+    } else if (inside_ && d < -exitM) {
         inside_ = false;
-    } else if (!inside_ && d > hyst) {
+    } else if (!inside_ && d > enterM) {
         inside_ = true;
     }
     return inside_;
