@@ -8,11 +8,6 @@ Outputs BaseLogic::tick(const Inputs &in, uint32_t now)
 {
     uint16_t m = faultMask;
 
-    for (int i = 0; i < MAX_GATES; i++) {
-        bool open = i < cfg.numGates && gates[i].update(in.gateOpenRaw & (1 << i), now);
-        uint16_t bit = 1 << (F_GATE_SHIFT + i);
-        m = open ? (m | bit) : (m & ~bit);
-    }
     m = fencePower.update(in.fencePowerLostRaw, now) ? (m | F_FENCE_POWER) : (m & ~F_FENCE_POWER);
     m = wireBreak.update(in.wireBreakRaw, now) ? (m | F_WIRE_BREAK) : (m & ~F_WIRE_BREAK);
 
@@ -41,13 +36,6 @@ Outputs BaseLogic::tick(const Inputs &in, uint32_t now)
     m = silent ? (m | F_COLLAR_SILENT) : (m & ~F_COLLAR_SILENT);
 
     uint16_t old = faultMask;
-    uint8_t oldGates = (old >> F_GATE_SHIFT) & 0x0F, newGates = (m >> F_GATE_SHIFT) & 0x0F;
-    if (newGates & ~oldGates)
-        pendWake = true;
-    if (oldGates && !newGates) {
-        pendClosed = true;
-        pendWake = false;
-    }
     if (m != old || !started)
         pendStatus = true;
     started = true;
@@ -79,7 +67,8 @@ Outputs BaseLogic::tick(const Inputs &in, uint32_t now)
 
 void BaseLogic::onCollarAlert(uint8_t code, uint32_t now)
 {
-    if (code == collar_proto::ALERT_OUTSIDE_OUTER || code == collar_proto::ALERT_INSIDE_HOUSE) {
+    if (code == collar_proto::ALERT_OUTSIDE_OUTER || code == collar_proto::ALERT_INSIDE_HOUSE ||
+        code == collar_proto::ALERT_LEFT) {
         collarBreachSeen = true;
         lastCollarBreach = now;
     } else {
@@ -104,16 +93,6 @@ bool BaseLogic::nextMessage(uint32_t now, bool allowRoutine, bool allowPriority,
             out = {cmdType, true, cmdArg};
             return true;
         }
-    }
-    if (allowPriority && pendWake) {
-        pendWake = false;
-        out = {collar_proto::GPS_WAKE, true};
-        return true;
-    }
-    if (allowPriority && pendClosed) {
-        pendClosed = false;
-        out = {collar_proto::GATE_CLOSED, true};
-        return true;
     }
     bool statusGapOk = !statusSent || now - lastStatus >= cfg.statusMinGapMs;
     bool heartbeatDue = statusSent && now - lastStatus >= cfg.heartbeatMs;

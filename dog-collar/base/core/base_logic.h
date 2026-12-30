@@ -39,16 +39,14 @@ enum Fault : uint16_t {
     F_INA_ERROR = 1 << 2,     // INA219 unreadable or out of range (sensor error = fault)
     F_MAINS_LOST = 1 << 3,    // 12 V bus below float voltage: running on battery
     F_BATT_LOW = 1 << 4,      // 12 V battery low
-    F_COLLAR_BREACH = 1 << 5, // collar ALERT 1/2 heard in the last COLLAR_LATCH_MS
+    F_COLLAR_BREACH = 1 << 5, // collar ALERT 1/2/5 heard in the last COLLAR_LATCH_MS
     F_COLLAR_WARN = 1 << 6,   // collar ALERT 3/4 (GPS fault, battery low)
     F_COLLAR_SILENT = 1 << 7, // no signed frame from the collar for collarSilentMs (jammed, flat, or off the dog)
-    F_GATE_SHIFT = 8,         // bits 8..11: gate n open
+    // bits 8..11 retired (gate sensors dropped 2026-12-18)
 };
 constexpr uint16_t SIREN_MASK = F_WIRE_BREAK | F_FENCE_POWER | F_COLLAR_BREACH;
-constexpr int MAX_GATES = 4;
 
 struct Config {
-    uint8_t numGates = 3;               // GUESS: 3 gates
     uint32_t beaconMs = 60000;          // collar listens every 30-60 s
     uint32_t heartbeatMs = 15 * 60000;  // routine BASE_STATUS
     uint32_t statusMinGapMs = 30000;    // change-triggered status at most this often
@@ -63,7 +61,6 @@ struct Config {
 };
 
 struct Inputs {
-    uint8_t gateOpenRaw = 0;     // bit n = gate n reads open (NC reed: open or cut wire)
     bool fencePowerLostRaw = false;
     bool wireBreakRaw = false;
     bool inaOk = false;          // false on I2C error
@@ -104,16 +101,14 @@ class BaseLogic
     // Next frame to send, highest priority first. allowRoutine/allowPriority say
     // whether airtime is available for each class. Returns false if nothing to send.
     // The pending flag clears on return: shortcut: a send dropped later by the Router
-    // is not retried until the next trigger (beacons repeat the gate mask every 60 s).
+    // is not retried until the next trigger.
     bool nextMessage(uint32_t now, bool allowRoutine, bool allowPriority, Msg &out);
 
     uint16_t faults() const { return faultMask; }
     uint16_t battMv() const { return lastMv; }
-    uint8_t gateMask() const { return (faultMask >> F_GATE_SHIFT) & 0x0F; }
 
   private:
     Config cfg;
-    InputFilter gates[MAX_GATES] = {{100, 100}, {100, 100}, {100, 100}, {100, 100}};
     InputFilter fencePower{2000, 2000};
     InputFilter wireBreak{200, 3000};
     uint16_t faultMask = 0;
@@ -125,7 +120,7 @@ class BaseLogic
     uint32_t lastCollarHeard = 0, chirpStart = 0;
     bool chirpArmed = false;
     bool sirenArmed = false, nvrArmed = false;
-    bool pendWake = false, pendClosed = false, pendStatus = false;
+    bool pendStatus = false;
     uint32_t lastBeacon = 0, lastStatus = 0;
     bool beaconSent = false, statusSent = false;
     uint8_t cmdType = 0, cmdLeft = 0;

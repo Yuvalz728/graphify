@@ -15,9 +15,6 @@ namespace cp = collar_proto;
 
 BaseControllerModule *baseControllerModule;
 
-static const uint8_t gatePins[] = DOG_GATE_PINS;
-static_assert(sizeof(gatePins) == DOG_GATE_COUNT, "DOG_GATE_PINS and DOG_GATE_COUNT disagree");
-
 constexpr uint32_t POLL_MS = 50;
 constexpr uint32_t INA_PERIOD_MS = 1000;
 static const char *TX_CTR_PATH = "/prefs/dog_tx.bin";
@@ -25,15 +22,8 @@ static const char *RX_CTR_PATH = "/prefs/dog_rx_collar.bin";
 
 constexpr float ROUTINE_SHARE = 0.6f; // beacons/heartbeats stop at 60% of the duty cycle, alerts get the rest
 
-static base::Config makeConfig()
-{
-    base::Config c;
-    c.numGates = DOG_GATE_COUNT;
-    return c;
-}
-
 BaseControllerModule::BaseControllerModule()
-    : SinglePortModule("dogbase", meshtastic_PortNum_PRIVATE_APP), OSThread("DogBase"), logic(makeConfig())
+    : SinglePortModule("dogbase", meshtastic_PortNum_PRIVATE_APP), OSThread("DogBase"), logic()
 {
     // Drive relays to their safe state as early as possible: transmitter relay de-energised = transmitter ON.
     for (uint8_t pin : {DOG_TX_RELAY_PIN, DOG_SIREN_RELAY_PIN, DOG_NVR_RELAY_PIN}) {
@@ -67,8 +57,6 @@ int32_t BaseControllerModule::runOnce()
     uint32_t now = millis();
     if (firstTime) {
         firstTime = false;
-        for (uint8_t pin : gatePins)
-            pinMode(pin, INPUT_PULLUP);
         pinMode(DOG_FENCE_POWER_PIN, INPUT_PULLUP);
         pinMode(DOG_WIRE_BREAK_PIN, INPUT_PULLUP);
         uint32_t v = 0;
@@ -77,7 +65,7 @@ int32_t BaseControllerModule::runOnce()
         rxCollar.begin(have ? v : 0, have);
         if (!keyOk)
             LOG_ERROR("DogBase: DOG_AUTH_KEY is not 64 hex chars: radio frames disabled");
-        LOG_INFO("DogBase: init, %d gates", DOG_GATE_COUNT);
+        LOG_INFO("DogBase: init");
     }
 
     if (now - lastInaRead >= INA_PERIOD_MS) {
@@ -88,9 +76,6 @@ int32_t BaseControllerModule::runOnce()
     }
 
     base::Inputs in;
-    for (uint8_t i = 0; i < DOG_GATE_COUNT; i++)
-        if (digitalRead(gatePins[i]) == HIGH)
-            in.gateOpenRaw |= 1 << i;
     in.fencePowerLostRaw = digitalRead(DOG_FENCE_POWER_PIN) == HIGH; // opto off = no power
     in.wireBreakRaw = digitalRead(DOG_WIRE_BREAK_PIN) == LOW;
     in.inaOk = inaOk;
@@ -129,8 +114,7 @@ void BaseControllerModule::send(const base::Msg &m)
     uint8_t buf[base::MAX_FRAME];
     size_t n;
     if (m.type == cp::BEACON) {
-        uint8_t mask = logic.gateMask();
-        n = base::encode(buf, cp::BEACON, seq++, &mask, 1);
+        n = base::encode(buf, cp::BEACON, seq++, nullptr, 0);
         p->hop_limit = 0; // proximity beacon must not be relayed
     } else if (m.type == cp::BASE_STATUS) {
         cp::BaseStatus s{logic.faults(), logic.battMv()};

@@ -13,12 +13,15 @@
 stateDiagram-v2
     [*] --> IDLE
     IDLE: IDLE (GPS power off)
+    CHECK: Spot check (GPS on ≤ 30 s, every 3 min, 1 min if last fix within 20 m of the wire)
     TRACKING: TRACKING (GPS on, fix needs HDOP ≤ 2.5 and ≥ 5 sats)
+    IDLE --> CHECK: timer
+    CHECK --> IDLE: fix inside the alarm line (fence + 30 m), or no fix in 30 s (3 in a row → GPS_FAULT)
+    CHECK --> TRACKING: 2 fixes ≥ 10 s apart both past the alarm line → ALERT LEFT + beep/vibe
     IDLE --> TRACKING: GPS_ON [timeout min]
-    IDLE --> TRACKING: GPS_WAKE, or beacon gate mask ≠ 0
     IDLE --> TRACKING: 3 missed beacons, or 3 beacons < -110 dBm
     TRACKING --> TRACKING: good fix → geofence → ALERT + beep/vibe on breach; POSITION every 60 s (15 min if battery < 30%)
-    TRACKING --> IDLE: no GPS_ON lock AND gate closed + 2 min in range AND inside outer, not in house AND 5 steady beacons
+    TRACKING --> IDLE: no GPS_ON lock AND inside outer, not in house AND 5 steady beacons
 ```
 
 ## Files
@@ -47,7 +50,8 @@ Then configure the radio once over USB with the [Meshtastic CLI](https://meshtas
 meshtastic --set lora.region SG_923 --set lora.use_preset false --set lora.bandwidth 125 \
   --set lora.spread_factor 9 --set lora.coding_rate 5 --set lora.tx_power 14 \
   --set lora.override_frequency 918.5 --set lora.override_duty_cycle false \
-  --set device.role CLIENT_MUTE --set position.position_broadcast_smart_enabled false
+  --set device.role CLIENT_MUTE --set position.position_broadcast_smart_enabled false \
+  --set position.gps_update_interval 5   # fixes must reach the module within the 30 s spot check
 ../base/config/radio-setup.sh <port> collar   # same PSK as the base; turns Bluetooth off and locks remote access
 ```
 
@@ -57,7 +61,9 @@ meshtastic --set lora.region SG_923 --set lora.use_preset false --set lora.bandw
 |---|---|
 | LoRa beacon every 60 s from the base, BLE not used yet | Agreed with the base thread. It's simpler to start with, and the base's BLE stays on, so a BLE scan can be added later |
 | Only **direct** beacons count (no relays, no MQTT) | A relayed beacon doesn't prove the dog is near the base |
-| `GPS_OFF` only releases the manual lock | A gate or lost-base wake must not be cancelled by a stale command |
+| `GPS_OFF` only releases the manual lock | A left or lost-base wake must not be cancelled by a stale command |
+| Spot check uses a looser fix (HDOP ≤ 5, ≥ 4 sats) | The 30 m margin is bigger than that error; a strict fix would waste battery waiting |
+| One fix outside, then no second fix → track anyway | Unsure is treated as "maybe left", never as "inside" |
 | Return to idle also requires "not in the house zone" | Safer than the spec's "inside outer" alone |
 | No fix within 5 min → `ALERT_GPS_FAULT`, keep trying | Sensor errors are faults (your rule) |
 | Two airtime limits: app-level 36 s/h, and Meshtastic capped node-wide at 1% (`DOG_DUTY_CYCLE_PERCENT`) | The app limit keeps alerts ahead of positions. The node-wide cap covers everything else Meshtastic sends |
@@ -67,5 +73,6 @@ meshtastic --set lora.region SG_923 --set lora.use_preset false --set lora.bandw
 ## Not verified
 
 - **Not built for the board.** The PlatformIO registry is blocked here. The core is tested, and the module only compile-checks against stubs that copy Meshtastic's names.
-- Meshtastic's own GPS scheduler could still switch the GPS back on. Check on the bench.
+- Meshtastic's own GPS scheduler could still switch the GPS back on, or hold fixes back. Check on the bench (BENCH_TEST step 5).
+- Spot-check battery cost (~35 mAh/day) assumes a few-second warm start, which needs the L76K's backup supply to stay up while VEXT is off. Unchecked on the T114.
 - The HDOP unit (1/100) and the RSSI threshold need checking on site.

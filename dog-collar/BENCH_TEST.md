@@ -5,12 +5,12 @@ Flash both from this branch. Same PSK on both. The collar is built with `-DDOG_R
 
 | # | Do | Expect | ✓ |
 |---|---|---|---|
-| 1 | Power the base, watch its serial log | `DogBase: init, 3 gates`, then a beacon every 60 s | ☐ |
+| 1 | Power the base, watch its serial log | `DogBase: init`, then a beacon every 60 s | ☐ |
 | 2 | Meter on the siren relay output | Off at boot. If it is on, the relay is "low level trigger": tell me | ☐ |
 | 3 | Power the collar on USB, idle 5 min next to the base | Log shows beacons heard; GPS stays off | ☐ |
 | 4 | Collar on battery through a USB power meter, idle 30 min | Average **≤ 1.5 mA** (about 4 weeks on 1000 mAh). Write the number down | ☐ |
-| 5 | Open gate 1 | Collar GPS on within **70 s** | ☐ |
-| 6 | Close gate 1, wait | Collar GPS off about 2 min after the next beacon (if it has a fix inside the fence) | ☐ |
+| 5 | Collar idle outdoors, watch its log | GPS on every **3 min**, off again within ~30 s once it has a fix | ☐ |
+| 6 | Walk the collar 40 m past the wire (or move the fence in `zones.h`) | Within ~3 min: `ALERT` code 5 (LEFT), base siren + NVR, collar starts streaming positions | ☐ |
 | 7 | Send GPS_ON 1 min from the phone (below) | Base log: `relaying 0x10`; collar GPS on within 70 s, off ~1 min later | ☐ |
 | 8 | Unplug the base | Collar GPS on after 3 missed beacons (~3–4 min) | ☐ |
 | 9 | Short the wire-break input | Siren relay on for 2 min, NVR pulse 1 s | ☐ |
@@ -32,5 +32,6 @@ The base re-sends the command right after each of its next 3 beacons, when the s
 ## If something fails
 
 - **Step 4 too high:** paste the number. Check the log for `SX126x entering sleep mode` every second while idle.
-- **Step 5/7 slow or missed:** widen `RX_LEAD_MS` / `RX_TAIL_MS` in `collar/core/config.h`.
+- **Step 5: no fix in 30 s:** check the log for GPS sentences; raise `CHECK_FIX_TIMEOUT_MS`. Tell me how long the fix took.
+- **Step 7 slow or missed:** widen `RX_LEAD_MS` / `RX_TAIL_MS` in `collar/core/config.h`.
 - **Anything odd:** rebuild the collar without `-DDOG_RX_DUTY`, which is the old always-listening behaviour.

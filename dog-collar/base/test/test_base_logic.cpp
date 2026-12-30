@@ -58,44 +58,6 @@ static void test_boot_sends_status_and_beacon()
     CHECK(b.nextMessage(t, true, true, m) && m.type == cp::BEACON);
 }
 
-static void test_gate_open_sends_wake_then_closed()
-{
-    BaseLogic b;
-    uint32_t t = 0;
-    Inputs in = healthy();
-    run(b, in, t, 1000);
-    drainHas(b, t, 0);
-
-    in.gateOpenRaw = 0b010;
-    run(b, in, t, 1060); // below 100 ms debounce
-    CHECK(b.gateMask() == 0);
-    run(b, in, t, 1300);
-    CHECK(b.gateMask() == 0b010);
-    Msg m;
-    CHECK(b.nextMessage(t, false, true, m) && m.type == cp::GPS_WAKE && m.priority);
-    Outputs o = run(b, in, t, 2000);
-    CHECK(!o.siren && !o.nvr); // a gate opening is not a siren alarm
-
-    in.gateOpenRaw = 0;
-    run(b, in, t, 3000);
-    CHECK(b.gateMask() == 0);
-    CHECK(drainHas(b, t, cp::GATE_CLOSED, false));
-}
-
-static void test_gate_wake_waits_for_airtime()
-{
-    BaseLogic b;
-    uint32_t t = 0;
-    Inputs in = healthy();
-    run(b, in, t, 1000);
-    drainHas(b, t, 0);
-    in.gateOpenRaw = 1;
-    run(b, in, t, 1500);
-    Msg m;
-    CHECK(!b.nextMessage(t, false, false, m)); // no airtime at all
-    CHECK(b.nextMessage(t, false, true, m) && m.type == cp::GPS_WAKE);
-}
-
 static void test_wire_break_blinking_led_is_one_alarm()
 {
     BaseLogic b;
@@ -184,6 +146,10 @@ static void test_collar_alert_latch()
     CHECK((b.faults() & F_COLLAR_BREACH) && o.siren && o.nvr);
     run(b, in, t, 700 + 10 * 60000);
     CHECK(!(b.faults() & (F_COLLAR_BREACH | F_COLLAR_WARN)));
+    run(b, in, t, t + 1000);
+    b.onCollarAlert(cp::ALERT_LEFT, t); // spot check: he really left
+    o = run(b, in, t, t + 100);
+    CHECK((b.faults() & F_COLLAR_BREACH) && o.siren && o.nvr);
 }
 
 static void test_status_rate_limit()
@@ -207,7 +173,6 @@ static void test_tx_relay_never_energised()
     uint32_t t = 0;
     Inputs in = healthy();
     in.wireBreakRaw = in.fencePowerLostRaw = true;
-    in.gateOpenRaw = 0x7;
     b.onCollarAlert(cp::ALERT_INSIDE_HOUSE, 0);
     for (; t < 200000; t += 50)
         CHECK(!b.tick(in, t).txRelayCoil);
@@ -282,8 +247,6 @@ int main()
     test_collar_command_follows_beacons();
     test_collar_silent_chirps_once();
     test_boot_sends_status_and_beacon();
-    test_gate_open_sends_wake_then_closed();
-    test_gate_wake_waits_for_airtime();
     test_wire_break_blinking_led_is_one_alarm();
     test_siren_times_out_and_nvr_pulse_length();
     test_ina_error_and_voltage_thresholds();

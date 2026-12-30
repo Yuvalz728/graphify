@@ -16,8 +16,17 @@ constexpr uint8_t STEADY_BEACONS_TO_IDLE = 5;
 constexpr uint32_t RX_LEAD_MS = 1500; // GUESS: base timer jitter + Meshtastic TX delay; widen if beacons are missed
 constexpr uint32_t RX_TAIL_MS = 3000; // GUESS: covers the beacon itself plus the command the base relays right after it
 
-// Gate pre-wake: stay tracking until gate closed AND in range this long
-constexpr uint32_t GATE_CLOSED_IN_RANGE_MS = 2UL * 60 * 1000;
+// Spot check: while IDLE the collar turns GPS on by itself, so a crossing anywhere along the wire is caught.
+// Approved by the owner 2026-12-18: every 3 min, alarm line = fence + 30 m, 2 fixes in a row.
+constexpr uint32_t CHECK_PERIOD_MS = 3UL * 60 * 1000;
+constexpr uint32_t CHECK_NEAR_PERIOD_MS = 60000;   // next check sooner when the last fix was near the wire
+constexpr float CHECK_NEAR_EDGE_M = 20.0f;         // "near" = within this of the wire, either side
+constexpr float ALARM_MARGIN_M = 30.0f;            // alarm line = outer polygon + this (GPS error is ~8-12 m)
+constexpr uint32_t CHECK_FIX_TIMEOUT_MS = 30000;   // GUESS: L76K warm start is a few s, cold ~30 s
+constexpr uint32_t CHECK_CONFIRM_GAP_MS = 10000;   // the 2nd fix must be this much later than the 1st
+constexpr float CHECK_MAX_HDOP = 5.0f;             // looser than tracking: the 30 m margin absorbs the error
+constexpr uint8_t CHECK_MIN_SATS = 4;
+constexpr uint8_t CHECK_FAILS_TO_FAULT = 3;        // checks in a row with no fix -> ALERT_GPS_FAULT
 
 constexpr uint16_t GPS_ON_MAX_MIN = 7 * 24 * 60; // longest GPS_ON timeout: one week
 

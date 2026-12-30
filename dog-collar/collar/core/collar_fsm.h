@@ -9,7 +9,7 @@ enum class CollarState : uint8_t { IDLE, TRACKING };
 // Why GPS is on. Several can be active at once.
 enum WakeReason : uint8_t {
     WAKE_GPS_ON = 1 << 0,    // GPS_ON command lock
-    WAKE_GATE = 1 << 1,      // GPS_WAKE from base (gate open)
+    WAKE_LEFT = 1 << 1,      // spot check found him past the alarm line
     WAKE_LOST_BASE = 1 << 2, // missed beacons / weak RSSI
 };
 
@@ -34,12 +34,9 @@ class CollarFsm
     void begin(uint32_t now);
 
     // events
-    // gateMask: -1 = beacon had no gate byte, else bit n = gate n open
-    void onBeacon(uint32_t now, int16_t rssi, int16_t gateMask = -1);
+    void onBeacon(uint32_t now, int16_t rssi);
     void onGpsOn(uint32_t now, uint16_t timeoutMin);
     void onGpsOff();
-    void onGpsWake(uint32_t now);
-    void onGateClosed(uint32_t now);
     void onFix(uint32_t now, const GpsFix &fix); // any fix; quality is checked here
     void onBattery(uint8_t pct);
 
@@ -48,6 +45,7 @@ class CollarFsm
 
     CollarState state() const { return state_; }
     uint8_t wakeReasons() const { return wake_; }
+    bool checking() const { return checking_; } // IDLE spot check: GPS on for one quick fix
     bool outsideOuter() const { return outer_.known() && !outer_.inside(); }
     bool insideHouse() const { return house_.known() && house_.inside(); }
     bool gpsFault() const { return gpsFault_; }
@@ -59,6 +57,9 @@ class CollarFsm
   private:
     void wake(uint32_t now, uint8_t reason);
     void maybeSleep(uint32_t now);
+    void startCheck(uint32_t now);
+    void endCheck(uint32_t now, uint32_t nextIn);
+    void onCheckFix(uint32_t now, const GpsFix &fix);
     bool breached() const { return outsideOuter() || insideHouse(); }
 
     CollarState state_ = CollarState::IDLE;
@@ -69,8 +70,10 @@ class CollarFsm
     uint8_t missed_ = 0, lowRssi_ = 0, steady_ = 0;
 
     uint32_t gpsOnUntil_ = 0; // 0 = no timeout
-    bool gateClosed_ = false;
-    uint32_t gateClosedInRangeSince_ = 0;
+
+    bool checking_ = false, checkOutOnce_ = false;
+    uint32_t checkStart_ = 0, nextCheck_ = 0, checkOutMs_ = 0;
+    uint8_t checkFails_ = 0;
 
     uint32_t trackingSince_ = 0, lastFixMs_ = 0, lastSendMs_ = 0;
     bool haveFix_ = false, gpsFault_ = false, sentFirst_ = false;

@@ -11,12 +11,10 @@ constexpr uint16_t PORTNUM = 256; // meshtastic_PortNum_PRIVATE_APP
 constexpr uint8_t AUTH_TRAILER_LEN = 12; // collar_auth::TRAILER_LEN
 
 enum MsgType : uint8_t {
-    BEACON = 0x01,      // base -> collar, every 60 s. Optional payload: u8 gate_open_mask (bit n = gate n open).
-                        // Length 0 or 1 is valid. RSSI is measured by the receiver.
+    BEACON = 0x01,      // base -> collar, every 60 s. No payload (a trailing byte is ignored). RSSI is measured by the receiver.
     GPS_ON = 0x10,      // -> collar. Payload: u16 timeout_min (0 = until GPS_OFF)
     GPS_OFF = 0x11,     // -> collar. No payload. Clears the GPS_ON lock only.
-    GPS_WAKE = 0x12,    // base -> collar on gate open. No payload.
-    GATE_CLOSED = 0x13, // base -> collar when all gates are closed again. No payload.
+    // 0x12, 0x13 retired (gate sensors dropped 2026-12-18): don't reuse.
     POSITION = 0x20,    // collar -> all. Payload: Position
     ALERT = 0x21,       // collar -> all. Payload: Alert
     HEARTBEAT = 0x22,   // collar -> base every 10 min without other traffic. Payload: u8 batt_pct
@@ -28,6 +26,7 @@ enum AlertCode : uint8_t {
     ALERT_INSIDE_HOUSE = 2,  // entered the house exclusion polygon
     ALERT_GPS_FAULT = 3,     // no NMEA / no fix within timeout
     ALERT_BATTERY_LOW = 4,
+    ALERT_LEFT = 5, // spot check: 2 GPS fixes in a row >= 30 m outside the outer polygon. Treated as a breach.
 };
 
 enum PositionFlags : uint8_t {
