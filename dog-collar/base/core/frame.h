@@ -7,7 +7,7 @@
 namespace base
 {
 constexpr size_t HEADER_LEN = sizeof(collar_proto::Header);
-constexpr size_t MAX_FRAME = HEADER_LEN + sizeof(collar_proto::Alert);
+constexpr size_t MAX_FRAME = HEADER_LEN + sizeof(collar_proto::Alert) + collar_proto::AUTH_TRAILER_LEN;
 
 // Both nodes are little-endian (ESP32-S3, nRF52840), so memcpy of packed structs is the wire format.
 inline size_t encode(uint8_t *out, uint8_t type, uint8_t seq, const void *payload = nullptr, size_t len = 0)

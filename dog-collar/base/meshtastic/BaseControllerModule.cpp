@@ -1,5 +1,8 @@
 #include "BaseControllerModule.h"
 #include "../core/frame.h"
+#include "../../shared/auth_config.h"
+#include "../../shared/auth_store.h"
+#include "NodeDB.h"
 #include "MeshRadio.h"
 #include "MeshService.h"
 #include "airtime.h"
@@ -17,6 +20,9 @@ static_assert(sizeof(gatePins) == DOG_GATE_COUNT, "DOG_GATE_PINS and DOG_GATE_CO
 
 constexpr uint32_t POLL_MS = 50;
 constexpr uint32_t INA_PERIOD_MS = 1000;
+static const char *TX_CTR_PATH = "/prefs/dog_tx.bin";
+static const char *RX_CTR_PATH = "/prefs/dog_rx_collar.bin";
+
 constexpr float ROUTINE_SHARE = 0.6f; // beacons/heartbeats stop at 60% of the duty cycle, alerts get the rest
 
 static base::Config makeConfig()
@@ -34,6 +40,7 @@ BaseControllerModule::BaseControllerModule()
         digitalWrite(pin, LOW);
         pinMode(pin, OUTPUT);
     }
+    keyOk = collar_auth::parseKey(DOG_AUTH_KEY, authKey);
     loopbackOk = true; // see GPS_ON / GPS_OFF the phone sends through this node, to relay them to the collar
 }
 
@@ -64,6 +71,12 @@ int32_t BaseControllerModule::runOnce()
             pinMode(pin, INPUT_PULLUP);
         pinMode(DOG_FENCE_POWER_PIN, INPUT_PULLUP);
         pinMode(DOG_WIRE_BREAK_PIN, INPUT_PULLUP);
+        uint32_t v = 0;
+        tx.begin(collar_auth::loadU32(TX_CTR_PATH, v) ? v : 0);
+        bool have = collar_auth::loadU32(RX_CTR_PATH, v);
+        rxCollar.begin(have ? v : 0, have);
+        if (!keyOk)
+            LOG_ERROR("DogBase: DOG_AUTH_KEY is not 64 hex chars: radio frames disabled");
         LOG_INFO("DogBase: init, %d gates", DOG_GATE_COUNT);
     }
 
@@ -106,6 +119,8 @@ int32_t BaseControllerModule::runOnce()
 
 void BaseControllerModule::send(const base::Msg &m)
 {
+    if (!keyOk)
+        return;
     meshtastic_MeshPacket *p = allocDataPacket();
     if (!p) {
         LOG_ERROR("DogBase: no packet buffer, dropped type 0x%02x", m.type);
@@ -126,6 +141,15 @@ void BaseControllerModule::send(const base::Msg &m)
     } else {
         n = base::encode(buf, m.type, seq++);
     }
+    bool mustSave;
+    uint32_t reserve = 0, ctr = tx.take(mustSave, reserve);
+    if (mustSave && !collar_auth::saveU32(TX_CTR_PATH, reserve)) {
+        LOG_ERROR("DogBase: can't save the message counter: not sending");
+        tx.begin(ctr); // retry the reservation next time
+        service->releaseToPool(p);
+        return;
+    }
+    n = collar_auth::sign(authKey, nodeDB->getNodeNum(), buf, n, ctr);
     p->to = NODENUM_BROADCAST;
     p->channel = 0; // private PSK channel
     p->want_ack = false;
@@ -140,21 +164,49 @@ void BaseControllerModule::send(const base::Msg &m)
 ProcessMessage BaseControllerModule::handleReceived(const meshtastic_MeshPacket &mp)
 {
     const auto &pl = mp.decoded.payload;
-    if (pl.size >= base::HEADER_LEN + sizeof(cp::Alert) && pl.bytes[0] == cp::ALERT) {
-        uint8_t code = pl.bytes[base::HEADER_LEN];
-        LOG_WARN("DogBase: collar ALERT code %u from 0x%08x", code, mp.from);
-        logic.onCollarAlert(code, millis());
+    if (!keyOk || pl.size < base::HEADER_LEN)
+        return ProcessMessage::CONTINUE;
+    uint8_t type = pl.bytes[0];
+
+    // From the collar: must be signed and newer than anything accepted before.
+    if (mp.from == (uint32_t)DOG_COLLAR_NODE) {
+        uint32_t ctr;
+        int n = collar_auth::verify(authKey, mp.from, pl.bytes, pl.size, ctr);
+        bool mustSave;
+        if (n < 0 || !rxCollar.accept(ctr, type == cp::ALERT, mustSave)) {
+            LOG_WARN("DogBase: rejected frame 0x%02x from the collar (bad signature or replay)", type);
+            return ProcessMessage::CONTINUE;
+        }
+        if (mustSave && !collar_auth::saveU32(RX_CTR_PATH, ctr))
+            LOG_WARN("DogBase: can't save the collar counter");
+        uint32_t now = millis();
+        logic.onCollarHeard(now);
+        if (type == cp::ALERT && n >= (int)(base::HEADER_LEN + sizeof(cp::Alert))) {
+            uint8_t code = pl.bytes[base::HEADER_LEN];
+            LOG_WARN("DogBase: collar ALERT code %u", code);
+            logic.onCollarAlert(code, now);
+        }
+        return ProcessMessage::CONTINUE; // let the phone app see it too
     }
+
+    // GPS_ON / GPS_OFF: only from the phone connected to this base (Bluetooth/USB), never over the air.
+    bool local = (mp.from == 0 || mp.from == nodeDB->getNodeNum()) && !mp.via_mqtt &&
+                 (mp.transport_mechanism == meshtastic_MeshPacket_TransportMechanism_TRANSPORT_INTERNAL ||
+                  mp.transport_mechanism == meshtastic_MeshPacket_TransportMechanism_TRANSPORT_API);
     bool ours = false;
     for (uint32_t id : sentIds)
         ours |= id && id == mp.id;
-    bool gpsOn = pl.size >= base::HEADER_LEN + sizeof(cp::GpsOn) && pl.bytes[0] == cp::GPS_ON; // truncated GPS_ON is dropped
-    bool gpsOff = pl.size >= base::HEADER_LEN && pl.bytes[0] == cp::GPS_OFF;
-    if (!ours && (gpsOn || gpsOff)) {
-        const uint8_t *b = pl.bytes + base::HEADER_LEN;
-        uint16_t arg = gpsOn ? (uint16_t)(b[0] | b[1] << 8) : 0;
-        LOG_INFO("DogBase: relaying 0x%02x to the collar after the next beacons", pl.bytes[0]);
-        logic.onCollarCommand(pl.bytes[0], arg);
+    bool gpsOn = pl.size >= base::HEADER_LEN + sizeof(cp::GpsOn) && type == cp::GPS_ON; // truncated GPS_ON is dropped
+    bool gpsOff = type == cp::GPS_OFF;
+    if (!(gpsOn || gpsOff) || ours)
+        return ProcessMessage::CONTINUE;
+    if (!local) {
+        LOG_WARN("DogBase: ignored GPS command 0x%02x from 0x%08x: not from the local phone", type, mp.from);
+        return ProcessMessage::CONTINUE;
     }
-    return ProcessMessage::CONTINUE; // let the phone app see it too
+    const uint8_t *b = pl.bytes + base::HEADER_LEN;
+    uint16_t arg = gpsOn ? (uint16_t)(b[0] | b[1] << 8) : 0;
+    LOG_INFO("DogBase: relaying 0x%02x to the collar after the next beacons", type);
+    logic.onCollarCommand(type, arg);
+    return ProcessMessage::CONTINUE;
 }

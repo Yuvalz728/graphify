@@ -4,6 +4,7 @@
 #include "../core/airtime.h"
 #include "../core/collar_fsm.h"
 #include "../core/rx_window.h"
+#include "../../shared/collar_auth.h"
 #include "SinglePortModule.h"
 #include "concurrency/OSThread.h"
 
@@ -31,6 +32,9 @@ class CollarModule : public SinglePortModule, private concurrency::OSThread
     void fillPosition(void *pos);
     void setAlarmPins(bool on);
     void updateRadioSleep(uint32_t now);
+#ifdef DOG_READ_PROTECT
+    void enableReadProtect();
+#endif
 
     CollarFsm fsm;
     AirtimeLimiter airtime;
@@ -38,6 +42,12 @@ class CollarModule : public SinglePortModule, private concurrency::OSThread
     uint32_t lastFixTime = 0; // localPosition.time of the last fix fed to the FSM
     uint8_t buzzStep = 0;     // >0 while a beep/vibe pattern is running
     uint8_t pendingAlerts = 0; // alert bits held back by the airtime limiter
+    uint8_t authKey[collar_auth::KEY_LEN] = {};
+    bool keyOk = false;             // false = bad DOG_AUTH_KEY: obey nothing, send nothing (fail closed)
+    bool ctrLoaded = false;
+    collar_auth::TxCounter tx;
+    collar_auth::RxGuard rxBase;    // last counter accepted from the base
+    uint32_t lastTxMs = 0;          // for the 10-min heartbeat
     RxWindow rxWin;
     bool radioSlept = false; // we put the radio to sleep and must wake it for the next window
 };

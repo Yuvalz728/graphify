@@ -37,6 +37,7 @@ stateDiagram-v2
 ```bash
 git clone --recursive https://github.com/meshtastic/firmware.git mt
 ./integrate_meshtastic.sh mt
+# DOG_AUTH_KEY, DOG_BASE_NODE, DOG_COLLAR_NODE must be exported first: see ../SECURITY.md
 cd mt && pio run -e dog-collar-t114 -t upload
 ```
 
@@ -47,7 +48,7 @@ meshtastic --set lora.region SG_923 --set lora.use_preset false --set lora.bandw
   --set lora.spread_factor 9 --set lora.coding_rate 5 --set lora.tx_power 14 \
   --set lora.override_frequency 918.5 --set lora.override_duty_cycle false \
   --set device.role CLIENT_MUTE --set position.position_broadcast_smart_enabled false
-meshtastic --ch-index 0 --ch-set psk <same 256-bit key as the base>
+../base/config/radio-setup.sh <port> collar   # same PSK as the base; turns Bluetooth off and locks remote access
 ```
 
 ## Decisions I made (and why)

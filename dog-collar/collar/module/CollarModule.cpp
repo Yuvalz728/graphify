@@ -1,5 +1,7 @@
 #include "CollarModule.h"
 #include "../../shared/collar_proto.h"
+#include "../../shared/auth_config.h"
+#include "../../shared/auth_store.h"
 #include "../core/config.h"
 #include "MeshService.h"
 #include "NodeDB.h"
@@ -17,6 +19,9 @@ using namespace collar_proto;
 CollarModule *collarModule;
 
 static constexpr uint32_t TICK_MS = 1000;
+static constexpr uint32_t HEARTBEAT_MS = 10UL * 60 * 1000; // base flags the collar silent after 30 min
+static const char *TX_CTR_PATH = "/prefs/dog_tx.bin";
+static const char *RX_CTR_PATH = "/prefs/dog_rx_base.bin";
 static constexpr uint32_t BUZZ_STEP_MS = 200;
 static constexpr uint8_t BUZZ_STEPS = 6; // on/off x3
 
@@ -24,6 +29,12 @@ CollarModule::CollarModule()
     : SinglePortModule("collar", (meshtastic_PortNum)PORTNUM), concurrency::OSThread("Collar"),
       airtime(collar_cfg::AIRTIME_BUDGET_MS_PER_HOUR)
 {
+#ifdef DOG_READ_PROTECT
+    enableReadProtect();
+#endif
+    keyOk = collar_auth::parseKey(DOG_AUTH_KEY, authKey);
+    if (!keyOk)
+        LOG_ERROR("Collar: DOG_AUTH_KEY is not 64 hex chars: radio commands disabled");
     if (COLLAR_BUZZER_PIN >= 0)
         pinMode(COLLAR_BUZZER_PIN, OUTPUT);
     if (COLLAR_VIBE_PIN >= 0)
@@ -39,11 +50,20 @@ CollarModule::CollarModule()
 ProcessMessage CollarModule::handleReceived(const meshtastic_MeshPacket &mp)
 {
     const auto &pl = mp.decoded.payload;
-    if (mp.from == nodeDB->getNodeNum() || pl.size < sizeof(Header))
-        return ProcessMessage::CONTINUE;
+    if (mp.from != (uint32_t)DOG_BASE_NODE || !keyOk || !ctrLoaded)
+        return ProcessMessage::CONTINUE; // only the base may command the collar
+    uint32_t ctr;
+    int len = collar_auth::verify(authKey, mp.from, pl.bytes, pl.size, ctr);
+    bool mustSave;
+    if (len < 0 || !rxBase.accept(ctr, pl.bytes[0] != BEACON && pl.bytes[0] != BASE_STATUS, mustSave)) {
+        LOG_WARN("Collar: rejected frame 0x%02x from the base (bad signature or replay)", pl.size ? pl.bytes[0] : 0);
+        return ProcessMessage::STOP;
+    }
+    if (mustSave && !collar_auth::saveU32(RX_CTR_PATH, ctr))
+        LOG_WARN("Collar: can't save the base counter");
     uint32_t now = millis();
     const uint8_t *b = pl.bytes + sizeof(Header);
-    size_t n = pl.size - sizeof(Header);
+    size_t n = len - sizeof(Header);
     switch (pl.bytes[0]) {
     case BEACON:
         // Only a beacon heard directly over LoRa proves we are near the base.
@@ -78,6 +98,13 @@ ProcessMessage CollarModule::handleReceived(const meshtastic_MeshPacket &mp)
 int32_t CollarModule::runOnce()
 {
     uint32_t now = millis();
+    if (!ctrLoaded) { // the filesystem is up by the first run
+        uint32_t v = 0;
+        tx.begin(collar_auth::loadU32(TX_CTR_PATH, v) ? v : 0);
+        bool have = collar_auth::loadU32(RX_CTR_PATH, v);
+        rxBase.begin(have ? v : 0, have);
+        ctrLoaded = true;
+    }
 
     if (buzzStep) { // non-blocking beep/vibe pattern; the FSM below keeps running
         setAlarmPins(buzzStep % 2 == 0);
@@ -99,6 +126,10 @@ int32_t CollarModule::runOnce()
     }
     fsm.tick(now);
     applyOutputs(now);
+    if (now - lastTxMs >= HEARTBEAT_MS) {
+        uint8_t batt = fsm.battery();
+        send(HEARTBEAT, &batt, 1, false); // tells the base we're alive (jamming / flat battery detection)
+    }
     updateRadioSleep(now);
     return buzzStep ? BUZZ_STEP_MS : TICK_MS;
 }
@@ -158,8 +189,10 @@ void CollarModule::fillPosition(void *out)
 void CollarModule::send(uint8_t type, const void *payload, uint8_t len, bool urgent)
 {
     uint32_t now = millis();
-    // 16 = Meshtastic header, + our header, + payload, + 4 MIC/padding (approximate encrypted frame)
-    uint32_t air = loraTimeOnAirMs(16 + sizeof(Header) + len + 4);
+    if (!keyOk || !ctrLoaded)
+        return;
+    // 16 = Meshtastic header, + our header, + payload, + signature trailer, + 4 MIC/padding (approximate)
+    uint32_t air = loraTimeOnAirMs(16 + sizeof(Header) + len + collar_auth::TRAILER_LEN + 4);
     if (!airtime.canSend(now, air)) {
         LOG_WARN("Collar: airtime budget full, holding msg 0x%02x", type);
         return;
@@ -167,6 +200,14 @@ void CollarModule::send(uint8_t type, const void *payload, uint8_t len, bool urg
     meshtastic_MeshPacket *p = allocDataPacket();
     if (!p)
         return;
+    bool mustSave;
+    uint32_t reserve = 0, ctr = tx.take(mustSave, reserve);
+    if (mustSave && !collar_auth::saveU32(TX_CTR_PATH, reserve)) {
+        LOG_ERROR("Collar: can't save the message counter: not sending");
+        tx.begin(ctr);
+        service->releaseToPool(p);
+        return;
+    }
     p->to = NODENUM_BROADCAST;
     p->channel = 0; // GUESS: the private PSK channel is the primary channel
     p->want_ack = false;
@@ -174,9 +215,11 @@ void CollarModule::send(uint8_t type, const void *payload, uint8_t len, bool urg
     p->decoded.payload.bytes[0] = type;
     p->decoded.payload.bytes[1] = seq;
     memcpy(p->decoded.payload.bytes + sizeof(Header), payload, len);
-    p->decoded.payload.size = sizeof(Header) + len;
+    p->decoded.payload.size =
+        collar_auth::sign(authKey, nodeDB->getNodeNum(), p->decoded.payload.bytes, sizeof(Header) + len, ctr);
     service->sendToMesh(p);
     airtime.record(now, air);
+    lastTxMs = now;
     seq++;
 }
 
@@ -209,3 +252,26 @@ void CollarModule::updateRadioSleep(uint32_t now)
     (void)now;
 #endif
 }
+
+#ifdef DOG_READ_PROTECT
+#include <nrf.h>
+// Locks the nRF52840 debug port (APPROTECT) so the keys can't be read out with a debugger.
+// USB/DFU updates keep working. Only a full chip erase over SWD clears it, and that wipes the keys too.
+// Older silicon (build codes AAB0-AAF0) can still be glitched by a lab attacker: rotate keys if a collar is lost.
+void CollarModule::enableReadProtect()
+{
+    if (NRF_UICR->APPROTECT == 0x00)
+        return;
+    LOG_WARN("Collar: enabling APPROTECT and rebooting");
+    NRF_NVMC->CONFIG = NVMC_CONFIG_WEN_Wen;
+    while (NRF_NVMC->READY == NVMC_READY_READY_Busy)
+        ;
+    NRF_UICR->APPROTECT = 0x00;
+    while (NRF_NVMC->READY == NVMC_READY_READY_Busy)
+        ;
+    NRF_NVMC->CONFIG = NVMC_CONFIG_WEN_Ren;
+    while (NRF_NVMC->READY == NVMC_READY_READY_Busy)
+        ;
+    NVIC_SystemReset(); // the lock latches at reset
+}
+#endif

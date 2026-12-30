@@ -41,6 +41,7 @@ enum Fault : uint16_t {
     F_BATT_LOW = 1 << 4,      // 12 V battery low
     F_COLLAR_BREACH = 1 << 5, // collar ALERT 1/2 heard in the last COLLAR_LATCH_MS
     F_COLLAR_WARN = 1 << 6,   // collar ALERT 3/4 (GPS fault, battery low)
+    F_COLLAR_SILENT = 1 << 7, // no signed frame from the collar for collarSilentMs (jammed, flat, or off the dog)
     F_GATE_SHIFT = 8,         // bits 8..11: gate n open
 };
 constexpr uint16_t SIREN_MASK = F_WIRE_BREAK | F_FENCE_POWER | F_COLLAR_BREACH;
@@ -54,6 +55,8 @@ struct Config {
     uint32_t sirenMaxMs = 120000;       // siren runs at most 2 min per new alarm
     uint32_t nvrPulseMs = 1000;         // NVR alarm-in pulse length
     uint32_t collarLatchMs = 10 * 60000;
+    uint32_t collarSilentMs = 30 * 60000; // collar sends at least every 10 min
+    uint32_t chirpMs = 1000;              // one short buzzer chirp when the collar goes silent (not the siren alarm)
     uint16_t mainsOkMv = 13200, mainsLostMv = 13000; // GUESS: charger float vs battery-only
     uint16_t battLowMv = 11800, battOkMv = 12200;
     uint16_t inaMinMv = 9000, inaMaxMv = 16000;      // outside = sensor fault
@@ -90,6 +93,9 @@ class BaseLogic
     // A collar ALERT frame arrived.
     void onCollarAlert(uint8_t code, uint32_t now);
 
+    // Any verified frame from the collar arrived (alert, position, heartbeat).
+    void onCollarHeard(uint32_t now) { lastCollarHeard = now; }
+
     // GPS_ON / GPS_OFF for the collar heard from the phone or another node. The collar's radio
     // sleeps between beacons, so it is re-sent right after each of the next CMD_REPEATS beacons.
     void onCollarCommand(uint8_t type, uint16_t arg);
@@ -116,6 +122,8 @@ class BaseLogic
     uint32_t lastCollarBreach = 0, lastCollarWarn = 0;
     bool collarBreachSeen = false, collarWarnSeen = false;
     uint32_t sirenStart = 0, nvrStart = 0;
+    uint32_t lastCollarHeard = 0, chirpStart = 0;
+    bool chirpArmed = false;
     bool sirenArmed = false, nvrArmed = false;
     bool pendWake = false, pendClosed = false, pendStatus = false;
     uint32_t lastBeacon = 0, lastStatus = 0;
