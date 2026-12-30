@@ -4,6 +4,7 @@
 #   cd /path/to/meshtastic/firmware && pio run -e dog-base -t upload
 # Re-running is safe: files are re-copied, patches are applied once.
 set -euo pipefail
+sed --version 2>/dev/null | grep -q GNU || { echo 'This needs GNU sed. On a Mac: brew install gnu-sed, then PATH="$(brew --prefix)/opt/gnu-sed/libexec/gnubin:$PATH" and run again.' >&2; exit 1; }
 MFW=${1:?usage: apply.sh <meshtastic-firmware-dir>}
 HERE=$(cd "$(dirname "$0")" && pwd)
 DC=$(cd "$HERE/../.." && pwd) # dog-collar/

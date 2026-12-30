@@ -31,7 +31,7 @@ stateDiagram-v2
 | `../shared/collar_proto.h` | Wire format shared with the base (port 256) |
 | `core/` | Plain C++ logic: `geofence` (leaves at 30 m out, back at 5 m in), `airtime` (rolling 1 h, 1%), `collar_fsm`, `config.h` |
 | `module/CollarModule.*` | Meshtastic glue: packets, GPS power, battery, buzzer, airtime |
-| `module/zones.h` | Fence polygon in flash. **Placeholder coordinates** |
+| `module/zones.h` | Fence polygon in flash. Uses `zones_private.h` (your real corners, never in Git) when it exists, placeholders otherwise |
 | `test/` | `make` runs 11 logic tests and compile-checks the module against stubs |
 | `integrate_meshtastic.sh` | Wires the module into a meshtastic/firmware checkout and adds env `dog-collar-t114` |
 

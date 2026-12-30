@@ -4,6 +4,7 @@
 # Then:  cd /path/to/meshtastic-firmware && pio run -e dog-collar-t114 -t upload
 # Tested against meshtastic/firmware 1620563 (2026-12-12). Safe to re-run.
 set -euo pipefail
+sed --version 2>/dev/null | grep -q GNU || { echo 'This needs GNU sed. On a Mac: brew install gnu-sed, then PATH="$(brew --prefix)/opt/gnu-sed/libexec/gnubin:$PATH" and run again.' >&2; exit 1; }
 MT=${1:?path to meshtastic firmware checkout}
 HERE=$(cd "$(dirname "$0")" && pwd)
 DST="$MT/src/modules/dog_collar"

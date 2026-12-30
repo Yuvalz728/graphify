@@ -10,7 +10,7 @@ Flash both from this branch. Same PSK on both. The collar is built with `-DDOG_R
 | 3 | Power the collar on USB, idle 5 min next to the base | Log shows beacons heard; GPS stays off | ☐ |
 | 4 | Collar on battery through a USB power meter, idle 30 min | Write the number down. Expect roughly 3-9 mA with GPS checks (1 per minute near the wire), so about 12-36 days on 3000 mAh | ☐ |
 | 5 | Collar idle outdoors, watch its log | GPS on every **3 min**, off again within ~30 s once it has a fix | ☐ |
-| 6 | Walk the collar 40 m past the wire (or move the fence in `zones.h`) | Within ~3 min: `ALERT` code 5 (LEFT), base siren + NVR, collar starts streaming positions | ☐ |
+| 6 | Walk the collar 40 m past the wire (or move the fence in `zones_private.h`) | Within ~3 min: `ALERT` code 5 (LEFT), base siren + NVR, collar starts streaming positions | ☐ |
 | 7 | Send GPS_ON 1 min from the phone (below) | Base log: `relaying 0x10`; collar GPS on within 70 s, off ~1 min later | ☐ |
 | 8 | Unplug the base | Collar GPS on after 3 missed beacons (~3–4 min) | ☐ |
 | 9 | Short the wire-break input | Siren relay on for 2 min, NVR pulse 1 s | ☐ |

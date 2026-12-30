@@ -11,5 +11,11 @@ modulecheck:
 	$(MAKE) -C ../../shared/test $(CRYPTO:../../shared/test/%=%)/SHA256.cpp CRYPTO=$(CRYPTO:../../shared/test/%=%)
 	$(CXX) $(FLAGS) -Istubs -I$(CRYPTO) $(SEC) -fsyntax-only ../module/CollarModule.cpp
 	$(CXX) $(FLAGS) -Istubs -I$(CRYPTO) $(SEC) -fsyntax-only -DDOG_RX_DUTY ../module/CollarModule.cpp
+	# real corners live in zones_private.h: the example must compile, a 2-corner fence must not, and Git must ignore the file
+	@d=$$(mktemp -d) && cp -r .. $$d/collar && cp -r ../../shared $$d/shared && cd $$d/collar/test && \
+	  cp ../module/zones_private.example.h ../module/zones_private.h && $(CXX) $(FLAGS) -Istubs -I$(abspath $(CRYPTO)) $(SEC) -fsyntax-only ../module/CollarModule.cpp && \
+	  sed -i.bak '/corner 3/d' ../module/zones_private.h && ! $(CXX) $(FLAGS) -Istubs -I$(abspath $(CRYPTO)) $(SEC) -fsyntax-only ../module/CollarModule.cpp 2>/dev/null; \
+	  r=$$?; rm -rf $$d; [ $$r = 0 ] && echo "private fence file ok"
+	git check-ignore -q ../module/zones_private.h
 	! $(CXX) $(FLAGS) -Istubs -I$(CRYPTO) -fsyntax-only ../module/CollarModule.cpp 2>/dev/null # no key = no build
 .PHONY: all test modulecheck
