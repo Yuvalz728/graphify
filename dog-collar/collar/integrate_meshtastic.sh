@@ -43,7 +43,7 @@ build_flags = ${env:heltec-mesh-node-t114.build_flags}
   -DDOG_BASE_NODE=${sysenv.DOG_BASE_NODE}      ; collar obeys only this node
   -DDOG_COLLAR_NODE=${sysenv.DOG_COLLAR_NODE}
   -DDOG_READ_PROTECT                          ; lock the debug port so keys can't be read out (USB updates still work)
-;  -DDOG_RX_DUTY              ; radio sleeps between base beacons (battery). Needs the matching base firmware.
+  -DDOG_RX_DUTY                               ; radio sleeps between base beacons (battery). Needs the matching base firmware.
 ;  -DCOLLAR_BUZZER_PIN=<pin>   ; set once the buzzer is wired
 ;  -DCOLLAR_VIBE_PIN=<pin>     ; set once the vibration motor driver is wired
 INI

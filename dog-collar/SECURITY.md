@@ -12,7 +12,7 @@ Our firmware has no shock output at all. Only the Dogtrace kit can correct.
 | 5 | Collar Bluetooth off; base Bluetooth uses a random PIN shown on its screen | `base/config/radio-setup.sh` |
 | 6 | Base Wi-Fi and MQTT off (Wi-Fi's API has no password) | `base/config/radio-setup.sh` |
 | 7 | Collar debug port locked (nRF52840 APPROTECT) so keys can't be read out | `-DDOG_READ_PROTECT`, `CollarModule::enableReadProtect` |
-| 9 | Collar sends a signed heartbeat every 10 min; base raises `F_COLLAR_SILENT` and chirps the buzzer for 1 s after 30 min of silence | `CollarModule::runOnce`, `base/core/base_logic.cpp` |
+| 9 | Collar sends a signed message at least every 65 s; after 5.5 min of silence (5 missed) the base raises `F_COLLAR_SILENT` and sounds the siren + NVR. The walk button (inside the house, GPIO 4) pauses collar alarms for 60 min: anyone who can press it can do that | `CollarModule::runOnce`, `base/core/base_logic.cpp` |
 
 ## Setup (once, on your PC)
 

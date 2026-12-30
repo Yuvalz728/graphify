@@ -12,6 +12,8 @@ PSK=${3:-}
 if [ -z "$PSK" ]; then read -rsp "Channel PSK (base64): " PSK; echo; fi
 [ -n "$PSK" ] || { echo "no PSK given" >&2; exit 1; }
 
+# CLIENT_MUTE: neither node repeats the other's packets. A repeating base would spend its 1% airtime on the
+# collar's positions, stop its beacons, and leave the collar tracking until it is flat.
 meshtastic --port "$PORT" \
   --set lora.region SG_923 \
   --set lora.use_preset false \
@@ -21,6 +23,7 @@ meshtastic --port "$PORT" \
   --set lora.override_frequency 918.5 \
   --set lora.tx_power 14 \
   --set lora.override_duty_cycle false \
+  --set device.role CLIENT_MUTE \
   --set device.rebroadcast_mode LOCAL_ONLY \
   --set device.node_info_broadcast_secs 10800 \
   --set telemetry.device_update_interval 0
@@ -43,7 +46,7 @@ meshtastic --port "$PORT" \
 meshtastic --port "$PORT" --ch-index 0 --ch-set uplink_enabled false --ch-set downlink_enabled false
 
 # Read back and refuse to finish if anything is still open.
-want=('network.wifi_enabled=: False' 'mqtt.enabled=: False' 'security.admin_channel_enabled=: False')
+want=('device.role=(CLIENT_MUTE|: 1)$' 'network.wifi_enabled=: False' 'mqtt.enabled=: False' 'security.admin_channel_enabled=: False')
 if [ "$ROLE" = collar ]; then want+=('bluetooth.enabled=: False'); else want+=('bluetooth.enabled=: True' 'bluetooth.mode=(RANDOM_PIN|: 0)$'); fi
 for kv in "${want[@]}"; do
   got=$(meshtastic --port "$PORT" --get "${kv%%=*}" | tail -1) || got="(read failed)"

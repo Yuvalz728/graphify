@@ -1,6 +1,6 @@
 # Bench test: base + collar
 
-Flash both from this branch. Same PSK on both. The collar is built with `-DDOG_RX_DUTY` (uncomment it in the `dog-collar-t114` env). The base must run this branch too: it relays GPS_ON/GPS_OFF after its beacons.
+Flash both from this branch. Same PSK on both. The collar is built with `-DDOG_RX_DUTY` (on by default). The base must run this branch too: it relays GPS_ON/GPS_OFF after its beacons.
 **Siren unplugged** until the relay polarity is checked (step 2).
 
 | # | Do | Expect | ✓ |
@@ -8,12 +8,15 @@ Flash both from this branch. Same PSK on both. The collar is built with `-DDOG_R
 | 1 | Power the base, watch its serial log | `DogBase: init`, then a beacon every 60 s | ☐ |
 | 2 | Meter on the siren relay output | Off at boot. If it is on, the relay is "low level trigger": tell me | ☐ |
 | 3 | Power the collar on USB, idle 5 min next to the base | Log shows beacons heard; GPS stays off | ☐ |
-| 4 | Collar on battery through a USB power meter, idle 30 min | Average **≤ 1.5 mA** (about 4 weeks on 1000 mAh). Write the number down | ☐ |
+| 4 | Collar on battery through a USB power meter, idle 30 min | Write the number down. Expect roughly 3-9 mA with GPS checks (1 per minute near the wire), so about 12-36 days on 3000 mAh | ☐ |
 | 5 | Collar idle outdoors, watch its log | GPS on every **3 min**, off again within ~30 s once it has a fix | ☐ |
 | 6 | Walk the collar 40 m past the wire (or move the fence in `zones.h`) | Within ~3 min: `ALERT` code 5 (LEFT), base siren + NVR, collar starts streaming positions | ☐ |
 | 7 | Send GPS_ON 1 min from the phone (below) | Base log: `relaying 0x10`; collar GPS on within 70 s, off ~1 min later | ☐ |
 | 8 | Unplug the base | Collar GPS on after 3 missed beacons (~3–4 min) | ☐ |
 | 9 | Short the wire-break input | Siren relay on for 2 min, NVR pulse 1 s | ☐ |
+| 9a | Collar off for 6 min | Siren 2 min + NVR after ~5.5 min; both stop when it is back on | ☐ |
+| 9b | Press the walk button, then repeat 9a | Short chirp, no siren. Press again: long chirp, siren if the collar is still off | ☐ |
+| 9c | Unplug the base completely | NVR alarm (relay releases). Check it also clears on power-up | ☐ |
 | 10 | Pull mains (12 V on battery) | BASE_STATUS with the mains-lost fault | ☐ |
 
 ## Sending GPS_ON / GPS_OFF from a computer

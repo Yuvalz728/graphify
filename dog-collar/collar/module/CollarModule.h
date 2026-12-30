@@ -30,6 +30,7 @@ class CollarModule : public SinglePortModule, private concurrency::OSThread
     void applyOutputs(uint32_t now);
     void send(uint8_t type, const void *payload, uint8_t len, bool urgent);
     void fillPosition(void *pos);
+    uint8_t flags() const; // collar_proto::PositionFlags
     void setAlarmPins(bool on);
     void updateRadioSleep(uint32_t now);
 #ifdef DOG_READ_PROTECT
@@ -47,7 +48,7 @@ class CollarModule : public SinglePortModule, private concurrency::OSThread
     bool ctrLoaded = false;
     collar_auth::TxCounter tx;
     collar_auth::RxGuard rxBase;    // last counter accepted from the base
-    uint32_t lastTxMs = 0;          // for the 10-min heartbeat
+    uint32_t lastTxMs = 0;          // for the heartbeat
     RxWindow rxWin;
     bool radioSlept = false; // we put the radio to sleep and must wake it for the next window
 };

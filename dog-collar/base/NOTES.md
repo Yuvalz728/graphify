@@ -31,6 +31,7 @@
 |---|---|---|
 | Dogtrace power sense | opto on its adapter, GPIO 7 | d-fence 101 has no data output |
 | Wire break sense | opto/LDR on its alarm LED or buzzer, GPIO 2 | same reason; filter treats a blinking LED as one alarm |
+| Walk button | GPIO 4 to GND, 60 min pause | free header pin; press again to re-arm |
 | Relays | GPIO 38 TX, 39 siren, 40 NVR, active HIGH | relay boards with "low level trigger" need inverting |
 | INA219 | on 12 V battery, SDA 41 / SCL 42, 0x40 | Meshtastic's second I2C bus |
 | Mains present | bus ≥ 13.2 V (charger float); lost < 13.0 V | one INA219, no separate mains input |

@@ -17,13 +17,13 @@ enum MsgType : uint8_t {
     // 0x12, 0x13 retired (gate sensors dropped 2026-12-18): don't reuse.
     POSITION = 0x20,    // collar -> all. Payload: Position
     ALERT = 0x21,       // collar -> all. Payload: Alert
-    HEARTBEAT = 0x22,   // collar -> base every 10 min without other traffic. Payload: u8 batt_pct
+    HEARTBEAT = 0x22,   // collar -> base after 65 s without other traffic. Payload: Heartbeat
     BASE_STATUS = 0x30, // base -> all. Payload: BaseStatus. The collar ignores it.
 };
 
 enum AlertCode : uint8_t {
     ALERT_OUTSIDE_OUTER = 1, // left the outer perimeter polygon
-    ALERT_INSIDE_HOUSE = 2,  // entered the house exclusion polygon
+    // 2 retired (house zone dropped 2026-12-22, Dogtrace's inner loop covers it): don't reuse.
     ALERT_GPS_FAULT = 3,     // no NMEA / no fix within timeout
     ALERT_BATTERY_LOW = 4,
     ALERT_LEFT = 5, // spot check: 2 GPS fixes in a row >= 30 m outside the outer polygon. Treated as a breach.
@@ -31,7 +31,7 @@ enum AlertCode : uint8_t {
 
 enum PositionFlags : uint8_t {
     POS_OUTSIDE_OUTER = 1 << 0,
-    POS_INSIDE_HOUSE = 1 << 1,
+    // 1 << 1 retired (house zone)
     POS_GPS_FAULT = 1 << 2,
 };
 
@@ -51,6 +51,10 @@ struct Position {
     uint8_t batt_pct;
     uint8_t flags; // PositionFlags
 };
+struct Heartbeat {
+    uint8_t batt_pct;
+    uint8_t flags; // PositionFlags
+};
 struct Alert {
     uint8_t code; // AlertCode
     Position pos;
@@ -62,6 +66,7 @@ struct BaseStatus {
 #pragma pack(pop)
 
 static_assert(sizeof(Position) == 12, "wire size");
+static_assert(sizeof(Heartbeat) == 2, "wire size");
 static_assert(sizeof(Alert) == 13, "wire size");
 static_assert(sizeof(BaseStatus) == 4, "wire size");
 

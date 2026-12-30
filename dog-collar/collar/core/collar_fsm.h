@@ -30,7 +30,7 @@ struct CollarOutputs {
 class CollarFsm
 {
   public:
-    void setZones(const LatLon *outer, uint8_t nOuter, const LatLon *house, uint8_t nHouse);
+    void setZone(const LatLon *outer, uint8_t nOuter);
     void begin(uint32_t now);
 
     // events
@@ -47,7 +47,6 @@ class CollarFsm
     uint8_t wakeReasons() const { return wake_; }
     bool checking() const { return checking_; } // IDLE spot check: GPS on for one quick fix
     bool outsideOuter() const { return outer_.known() && !outer_.inside(); }
-    bool insideHouse() const { return house_.known() && house_.inside(); }
     bool gpsFault() const { return gpsFault_; }
     const GpsFix &lastGoodFix() const { return lastFix_; }
     bool hasGoodFix() const { return haveFix_; }
@@ -60,11 +59,10 @@ class CollarFsm
     void startCheck(uint32_t now);
     void endCheck(uint32_t now, uint32_t nextIn);
     void onCheckFix(uint32_t now, const GpsFix &fix);
-    bool breached() const { return outsideOuter() || insideHouse(); }
 
     CollarState state_ = CollarState::IDLE;
     uint8_t wake_ = 0;
-    GeofenceZone outer_, house_;
+    GeofenceZone outer_;
 
     uint32_t lastBeaconMs_ = 0;
     uint8_t missed_ = 0, lowRssi_ = 0, steady_ = 0;
